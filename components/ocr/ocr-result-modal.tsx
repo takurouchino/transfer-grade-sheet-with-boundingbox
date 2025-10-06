@@ -23,6 +23,7 @@ import {
   Eye
 } from 'lucide-react';
 import { DimensionDetailModal } from './dimension-detail-modal';
+import { InspectionResultsSimpleModal } from './inspection-results-simple-modal';
 import { FileType, FILE_TYPE_LABELS } from '@/lib/types/ocr';
 
 interface OCRResultModalProps {
@@ -73,18 +74,27 @@ interface StructuredInspectionData {
     J?: number;
   }>;
   
+  // V2形式：全容器データ（外観検査含む）
+  containers?: Array<{
+    container_no: string;
+    measurements: {
+      [key: string]: number | null;
+    };
+    appearance?: {
+      [key: string]: string;
+    };
+  }>;
+  
   // 検査結果（検査成績表）
   ndt_inspection_result: string;
   appearance_inspection_result: string;
   color_tone_inspection_result: string;
   
-  // ミルシート一覧項目
-  container_no?: string;
-  shell_no?: string;
-  shell_flange_a_no?: string;
-  shell_flange_b_no?: string;
-  cover_ring_no?: string;
-  mill_sheet_data?: any[];
+  // ミルシート一覧項目（新形式）
+  parts?: Array<{
+    part_name: string;
+    manufacturing_no: string;
+  }>;
   
   // 材料検査成績表項目
   work_number?: string;
@@ -100,6 +110,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
   const [loading, setLoading] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [showDimensionDetail, setShowDimensionDetail] = useState(false);
+  const [showInspectionResultsModal, setShowInspectionResultsModal] = useState(false);
 
   // 画像URLの取得
   const loadImageUrl = async () => {
@@ -233,8 +244,11 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     console.log('safeRawData:', safeRawData);
     console.log('safeRawData.grade:', safeRawData.grade);
     console.log('safeRawData.product_grade:', safeRawData.product_grade);
-    console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
+    console.log('safeRawData.containers:', safeRawData.containers);
+    console.log('safeRawData.measurements:', safeRawData.measurements);
     console.log('safeRawData.quantity:', safeRawData.quantity);
+    console.log('safeRawData.dimension_drawing:', safeRawData.dimension_drawing);
+    console.log('safeRawData.assembly_drawing:', safeRawData.assembly_drawing);
     
     return {
       // 基本情報
@@ -242,19 +256,28 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       file_name: file.filename,
       container_serial_no_text: (() => {
         console.log('=== 容器番号テキスト生成（範囲優先） ===');
+        console.log('safeRawData.container_no_start:', safeRawData.container_no_start);
+        console.log('safeRawData.container_no_end:', safeRawData.container_no_end);
         console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
         console.log('safeRawData.container_serial_no_text:', safeRawData.container_serial_no_text);
-        console.log('safeRawData.container_serial_no:', safeRawData.container_serial_no);
-        console.log('safeRawData.container_number:', safeRawData.container_number);
         
-        // 優先順位1: container_numbers配列がある場合は常に範囲フォーマットを使用
+        // 優先順位1: V2形式（container_no_start, container_no_end）
+        if (safeRawData.container_no_start && safeRawData.container_no_end) {
+          const result = safeRawData.container_no_start === safeRawData.container_no_end
+            ? safeRawData.container_no_start
+            : `${safeRawData.container_no_start}～${safeRawData.container_no_end}`;
+          console.log('V2形式の開始・終了から生成:', result);
+          return result;
+        }
+        
+        // 優先順位2: container_numbers配列がある場合は常に範囲フォーマットを使用
         if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
           const formatted = formatContainerRange(safeRawData.container_numbers);
           console.log('container_numbers配列から範囲生成:', formatted);
           return formatted;
         }
         
-        // 優先順位2: 既存のテキストから数値を抽出して範囲フォーマット
+        // 優先順位3: 既存のテキストから数値を抽出して範囲フォーマット
         if (safeRawData.container_serial_no_text && typeof safeRawData.container_serial_no_text === 'string') {
           const extractedNumbers = extractContainerNumbersFromString(safeRawData.container_serial_no_text);
           if (extractedNumbers.length > 1) {
@@ -270,7 +293,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
           return safeRawData.container_serial_no_text;
         }
         
-        // 優先順位3: 単一の容器番号フィールド
+        // 優先順位4: 単一の容器番号フィールド
         if (safeRawData.container_serial_no) {
           console.log('container_serial_no使用:', safeRawData.container_serial_no);
           return safeRawData.container_serial_no;
@@ -285,25 +308,43 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
         return '';
       })(),
       declared_quantity: (() => {
-        console.log('=== 本数計算ロジック ===');
-        console.log('safeRawData.declared_quantity:', safeRawData.declared_quantity);
+        console.log('=== 本数計算ロジック（V2対応） ===');
         console.log('safeRawData.quantity:', safeRawData.quantity);
+        console.log('safeRawData.declared_quantity:', safeRawData.declared_quantity);
+        console.log('safeRawData.container_no_start:', safeRawData.container_no_start);
+        console.log('safeRawData.container_no_end:', safeRawData.container_no_end);
         console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
         
-        if (safeRawData.declared_quantity) {
-          console.log('declared_quantity使用:', safeRawData.declared_quantity);
-          return safeRawData.declared_quantity;
-        }
-        
+        // 優先順位1: V2形式のquantity
         if (safeRawData.quantity) {
-          const qty = parseInt(safeRawData.quantity.toString());
-          console.log('quantity使用:', qty);
+          const qty = typeof safeRawData.quantity === 'number' 
+            ? safeRawData.quantity 
+            : parseInt(safeRawData.quantity.toString());
+          console.log('V2形式quantity使用:', qty);
           return qty;
         }
         
+        // 優先順位2: 旧形式のdeclared_quantity
+        if (safeRawData.declared_quantity) {
+          console.log('旧形式declared_quantity使用:', safeRawData.declared_quantity);
+          return safeRawData.declared_quantity;
+        }
+        
+        // 優先順位3: V2形式の開始・終了番号から計算
+        if (safeRawData.container_no_start && safeRawData.container_no_end) {
+          const start = parseInt(safeRawData.container_no_start);
+          const end = parseInt(safeRawData.container_no_end);
+          if (!isNaN(start) && !isNaN(end)) {
+            const calculated = end - start + 1;
+            console.log('V2形式の開始・終了から計算:', calculated);
+            return calculated;
+          }
+        }
+        
+        // 優先順位4: container_numbers配列から計算
         if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
           const calculatedQty = calculateQuantityFromContainers(safeRawData.container_numbers);
-          console.log('容器番号から計算:', calculatedQty);
+          console.log('容器番号配列から計算:', calculatedQty);
           return calculatedQty;
         }
         
@@ -311,12 +352,30 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
         return null;
       })(),
       
-      // 図面情報
-      dimension_drawing_no: safeRawData.dimension_drawing_no || safeRawData.drawing_no || '',
-      assembly_drawing_no: safeRawData.assembly_drawing_no || safeRawData.assembly_part_drawing_no || '',
+      // 図面情報（V2 API対応）
+      dimension_drawing_no: safeRawData.dimension_drawing || 
+                           safeRawData.dimension_drawing_no || 
+                           safeRawData.drawing_no || '',
+      assembly_drawing_no: safeRawData.assembly_drawing || 
+                          safeRawData.assembly_drawing_no || 
+                          safeRawData.assembly_part_drawing_no || '',
       
-      // 寸法測定結果
-      measurements: safeRawData.measurements || [],
+      // 寸法測定結果（V2 API対応）
+      measurements: (() => {
+        // V2形式: containers配列から変換
+        if (safeRawData.containers && Array.isArray(safeRawData.containers)) {
+          console.log('V2形式のcontainers配列を検出:', safeRawData.containers.length);
+          return safeRawData.containers.map((container: any) => ({
+            container_no: container.container_no,
+            ...container.measurements
+          }));
+        }
+        // 旧形式: measurements配列をそのまま使用
+        return safeRawData.measurements || [];
+      })(),
+      
+      // V2形式：全容器データを保持（外観検査含む）
+      containers: safeRawData.containers || undefined,
       
       // 検査結果
       ndt_inspection_result: safeRawData.ndt_inspection_result || 
@@ -329,15 +388,8 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                                    safeRawData.color_tone || 
                                    safeRawData.color_tone_result || '',
       
-      // ミルシート項目（配列データの最初の要素を使用、全データも保持）
-      container_no: safeRawData.container_no || '',
-      shell_no: safeRawData.shell_no || '',
-      shell_flange_a_no: safeRawData.shell_flange_a_no || '',
-      shell_flange_b_no: safeRawData.shell_flange_b_no || '',
-      cover_ring_no: safeRawData.cover_ring_no || '',
-      
-      // ミルシート配列データ（全データを保持）
-      mill_sheet_data: safeRawData.mill_sheet_data || null,
+      // ミルシート項目（新形式：parts配列）
+      parts: safeRawData.parts || undefined,
       
       // 材料検査項目
       work_number: safeRawData.work_number || '',
@@ -353,6 +405,11 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     if (isOpen && ocrResult) {
       loadImageUrl();
       const structuredData = convertToStructuredData(ocrResult.structuredData || {});
+      console.log('🔍 OCRモーダル初期化:', {
+        hasContainers: !!(structuredData as any).containers,
+        containersLength: (structuredData as any).containers?.length || 0,
+        structuredData
+      });
       setEditedData(structuredData);
     }
   }, [isOpen, ocrResult, file]);
@@ -471,12 +528,8 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
         switch (fileType) {
           case 'mill_sheet_list':
             return {
-              container_no: editedData.container_no,
-              shell_no: editedData.shell_no,
-              shell_flange_a_no: editedData.shell_flange_a_no,
-              shell_flange_b_no: editedData.shell_flange_b_no,
-              cover_ring_no: editedData.cover_ring_no,
-              shell_manufacturing_no: editedData.shell_no,
+              parts: (editedData as any).parts || [],
+              product_grade: editedData.product_grade,
               file_type: 'mill_sheet_list'
             };
             
@@ -488,16 +541,33 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
             };
             
           default: // 'inspection_report'
+            // 容器番号の開始・終了を計算
+            const containerText = editedData.container_serial_no_text || '';
+            const containerMatch = containerText.match(/(\d+)～(\d+)|(\d+)-(\d+)/);
+            const container_no_start = containerMatch ? (containerMatch[1] || containerMatch[3]) : containerText;
+            const container_no_end = containerMatch ? (containerMatch[2] || containerMatch[4]) : containerText;
+            
             return {
               product_grade: editedData.product_grade,
+              // V2形式のフィールド
+              dimension_drawing: editedData.dimension_drawing_no,
+              assembly_drawing: editedData.assembly_drawing_no,
+              container_no_start: container_no_start,
+              container_no_end: container_no_end,
+              quantity: editedData.declared_quantity,
+              // 旧形式のフィールド（後方互換性）
               dimension_drawing_no: editedData.dimension_drawing_no,
               assembly_drawing_no: editedData.assembly_drawing_no,
               container_serial_no_text: editedData.container_serial_no_text,
               declared_quantity: editedData.declared_quantity,
-        measurements: editedData.measurements,
-        ndt_inspection_result: editedData.ndt_inspection_result,
-        appearance_inspection_result: editedData.appearance_inspection_result,
-        color_tone_inspection_result: editedData.color_tone_inspection_result,
+              measurements: editedData.measurements,
+              ndt_inspection_result: editedData.ndt_inspection_result,
+              appearance_inspection_result: editedData.appearance_inspection_result,
+              color_tone_inspection_result: editedData.color_tone_inspection_result,
+              // V2形式の検査結果も追加
+              ndt_result: editedData.ndt_inspection_result,
+              appearance_result: editedData.appearance_inspection_result,
+              color_tone_result: editedData.color_tone_inspection_result,
               inspection_date: editedData.inspection_date,
               file_type: 'inspection_report'
             };
@@ -729,49 +799,66 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
               {/* 検査結果 */}
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">非破壊・外観・色調検査結果</CardTitle>
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-base">非破壊・外観・色調検査結果</CardTitle>
+                    {(editedData as any)?.containers?.length > 0 && (
+                      <Button 
+                        size="sm" 
+                        variant="outline" 
+                        onClick={() => setShowInspectionResultsModal(true)}
+                      >
+                        <Eye className="h-4 w-4 mr-1" />
+                        全容器の詳細表示
+                      </Button>
+                    )}
+                  </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <Label htmlFor="ndt_inspection_result">非破壊検査結果</Label>
+                      <Label htmlFor="ndt_inspection_result">非破壊検査結果（総合）</Label>
                       {getInspectionResultBadge(editedData.ndt_inspection_result)}
                     </div>
-                        <Textarea
+                    <Textarea
                       id="ndt_inspection_result"
                       value={editedData.ndt_inspection_result}
                       onChange={(e) => handleFieldChange('ndt_inspection_result', e.target.value)}
-                          placeholder="例: 異常なし または 有"
+                      placeholder="例: 異常なし または 有"
                     />
+                    {(editedData as any)?.containers?.length > 0 && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        💡 {(editedData as any).containers.length}容器分の詳細データは「全容器の詳細表示」から確認できます
+                      </p>
+                    )}
                   </div>
                       
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <Label htmlFor="appearance_inspection_result">外観検査結果</Label>
+                      <Label htmlFor="appearance_inspection_result">外観検査結果（総合）</Label>
                       {getInspectionResultBadge(editedData.appearance_inspection_result)}
                     </div>
-                        <Textarea
+                    <Textarea
                       id="appearance_inspection_result"
                       value={editedData.appearance_inspection_result}
                       onChange={(e) => handleFieldChange('appearance_inspection_result', e.target.value)}
-                          placeholder="例: 異常なし または 有"
+                      placeholder="例: 異常なし または 有"
                     />
                   </div>
                       
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <Label htmlFor="color_tone_inspection_result">色調検査結果</Label>
+                      <Label htmlFor="color_tone_inspection_result">色調検査結果（総合）</Label>
                       {getInspectionResultBadge(editedData.color_tone_inspection_result)}
                     </div>
-                        <Textarea
+                    <Textarea
                       id="color_tone_inspection_result"
                       value={editedData.color_tone_inspection_result}
                       onChange={(e) => handleFieldChange('color_tone_inspection_result', e.target.value)}
-                          placeholder="例: 異常なし または 有"
-                        />
-                      </div>
-                    </CardContent>
-                  </Card>
+                      placeholder="例: 異常なし または 有"
+                    />
+                  </div>
+                </CardContent>
+              </Card>
                 </>
               )}
 
@@ -796,75 +883,49 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       />
                     </div>
                     
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label htmlFor="container_no">容器No.</Label>
-                        <Input
-                          id="container_no"
-                          value={editedData.container_no || ''}
-                          onChange={(e) => handleFieldChange('container_no' as any, e.target.value)}
-                          placeholder="例: 252296"
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="shell_no">SHELL No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
-                        <Input
-                          id="shell_no"
-                          value={editedData.shell_no || ''}
-                          onChange={(e) => handleFieldChange('shell_no' as any, e.target.value)}
-                          placeholder="例: 680173"
-                        />
-                      </div>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label htmlFor="shell_flange_a_no">SHELL FRANGE-A No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
-                        <Input
-                          id="shell_flange_a_no"
-                          value={editedData.shell_flange_a_no || ''}
-                          onChange={(e) => handleFieldChange('shell_flange_a_no' as any, e.target.value)}
-                          placeholder="例: 063-19234"
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="shell_flange_b_no">SHELL FRANGE-B No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
-                        <Input
-                          id="shell_flange_b_no"
-                          value={editedData.shell_flange_b_no || ''}
-                          onChange={(e) => handleFieldChange('shell_flange_b_no' as any, e.target.value)}
-                          placeholder="例: 063-19235"
-                        />
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <Label htmlFor="cover_ring_no">COVER RING No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
-                      <Input
-                        id="cover_ring_no"
-                        value={editedData.cover_ring_no || ''}
-                        onChange={(e) => handleFieldChange('cover_ring_no' as any, e.target.value)}
-                        placeholder="例: 063-19234"
-                      />
-                    </div>
-                    
-                    {/* ミルシート配列データの表示 */}
-                    {editedData.mill_sheet_data && editedData.mill_sheet_data.length > 0 && (
+                    {/* 部品情報（新形式：parts配列） */}
+                    {(editedData as any).parts && (editedData as any).parts.length > 0 && (
                       <div className="mt-4">
-                        <Label>抽出されたミルシートデータ ({editedData.mill_sheet_data.length}件)</Label>
-                        <div className="max-h-40 overflow-y-auto border rounded p-2 bg-gray-50">
-                          {editedData.mill_sheet_data.map((item: any, index: number) => (
-                            <div key={index} className="text-xs mb-2 p-2 bg-white rounded border">
-                              <div className="grid grid-cols-2 gap-1">
-                                <span><strong>容器No:</strong> {item.container_no}</span>
-                                <span><strong>SHELL:</strong> {item.shell_no}</span>
-                                <span><strong>FRANGE-A:</strong> {item.shell_flange_a_no}</span>
-                                <span><strong>FRANGE-B:</strong> {item.shell_flange_b_no}</span>
-                                <span className="col-span-2"><strong>COVER RING:</strong> {item.cover_ring_no}</span>
+                        <Label className="text-sm font-medium mb-2 block">
+                          抽出された部品情報 <Badge variant="outline" className="ml-2">転記項目</Badge>
+                        </Label>
+                        <div className="space-y-2">
+                          {(editedData as any).parts.map((part: any, index: number) => (
+                            <div key={index} className="p-3 bg-gray-50 rounded border">
+                              <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                  <div className="text-xs text-gray-600 mb-1">部品名</div>
+                                  <div className="font-medium">{part.part_name}</div>
+                                </div>
+                                <div>
+                                  <div className="text-xs text-gray-600 mb-1">製造番号</div>
+                                  <Input
+                                    value={part.manufacturing_no || ''}
+                                    onChange={(e) => {
+                                      const newParts = [...(editedData as any).parts];
+                                      newParts[index] = { ...newParts[index], manufacturing_no: e.target.value };
+                                      handleFieldChange('parts' as any, newParts);
+                                    }}
+                                    placeholder="例: 680173"
+                                    className="h-8"
+                                  />
+                                </div>
                               </div>
                             </div>
                           ))}
                         </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                          💡 部品名と製造番号が対で抽出されています。製造番号は編集可能です。
+                        </p>
+                      </div>
+                    )}
+
+                    {/* 部品情報が抽出されなかった場合のメッセージ */}
+                    {(!(editedData as any).parts || (editedData as any).parts.length === 0) && (
+                      <div className="p-4 bg-yellow-50 border border-yellow-200 rounded">
+                        <p className="text-sm text-yellow-800">
+                          ⚠️ 部品情報が抽出されませんでした。OCR処理を再実行してください。
+                        </p>
                       </div>
                     )}
                   </CardContent>
@@ -957,6 +1018,12 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
         onClose={() => setShowDimensionDetail(false)}
         measurements={editedData?.measurements || []}
         fileName={file.filename}
+      />
+
+      <InspectionResultsSimpleModal
+        isOpen={showInspectionResultsModal}
+        onClose={() => setShowInspectionResultsModal(false)}
+        containers={(editedData as any)?.containers || []}
       />
     </Dialog>
   );

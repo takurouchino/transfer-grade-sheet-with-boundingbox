@@ -170,8 +170,9 @@ export async function extractStructuredDataDirectly(
       safeData.product_grade = safeData.product_grade || parsedData.grade || '';
       safeData.measurements = safeData.measurements || [];
     } else if (fileType === 'mill_sheet_list') {
-      safeData.container_no = safeData.container_no || '';
-      safeData.shell_no = safeData.shell_no || '';
+      safeData.product_grade = safeData.product_grade || '';
+      safeData.parts = safeData.parts || parsedData.parts || [];
+      console.log('ミルシート parts配列:', safeData.parts);
     } else if (fileType === 'material_inspection_report') {
       safeData.product_spec = safeData.product_spec || '';
       safeData.manufacturing_no = safeData.manufacturing_no || '';
@@ -179,6 +180,7 @@ export async function extractStructuredDataDirectly(
 
     console.log('高速OCR抽出成功:', Object.keys(safeData));
     console.log('寸法データ件数:', safeData.measurements?.length || 0);
+    console.log('ミルシート parts件数:', safeData.parts?.length || 0);
     
     return safeData;
 
@@ -247,35 +249,43 @@ ${baseInstruction}
 
     case 'mill_sheet_list':
       return `
-あなたはミルシート一覧の専門OCRシステムです。このミルシート一覧から、特に以下の情報を重点的に抽出してください：
+あなたはミルシート一覧の専門OCRシステムです。このミルシート一覧から、部品情報を正確に抽出してください。
 
-## 重点抽出項目：
-### 1. 製品グレード（最重要・照合項目）
+## 最重要抽出項目：
+
+### 1. 製品グレード（必須・照合項目）
 - 材質規格（例: NM-810FC, A5052TD-H32, SUS304, SS400）
 - プレート種別、規格番号
 - 「グレード」「規格」「Product」「材質」欄から抽出
+- **必ず抽出してください**
 
-### 2. 容器番号（重要）
-- Certificate No. または 容器No.
-- 複数の容器番号がある場合は全て抽出
+### 2. 部品情報（必須・部品名と製造番号を対で抽出）
 
-### 3. 各部品の証明書番号（最重要・転記項目）
-- SHELL（シェル）の証明書番号・管理番号
-- SHELL FRANGE-A（シェルフランジA）の証明書番号・管理番号
-- SHELL FRANGE-B（シェルフランジB）の証明書番号・管理番号
-- COVER RING（カバーリング）の証明書番号・管理番号
-- 各部品のNo.情報を正確に抽出（例: 063-19234, FB-001234, CR-001234）
+**各部品について、以下の情報を必ず対で抽出してください：**
+- 部品名（SHELL、SHELL FLANGE-A、SHELL FLANGE-B、COVER RING等）
+- 製造番号・証明書番号・管理番号
 
-### 4. ミルシート管理情報
-- 製造番号、ロット番号
-- 材質情報、製造日
-- 表形式データの場合は行と列の対応関係を保持
+**部品名の表記ゆれ対応：**
+- "SHELL" / "シェル" → "SHELL"
+- "SHELL FLANGE-A" / "SHELL FRANGE-A" / "シェルフランジA" → "SHELL FLANGE-A"
+- "SHELL FLANGE-B" / "SHELL FRANGE-B" / "シェルフランジB" → "SHELL FLANGE-B"  
+- "COVER RING" / "カバーリング" → "COVER RING"
+
+**製造番号の抽出ルール：**
+- 各部品名に対応する製造番号を正確に抽出
+- ハイフン、英数字を含む完全な番号（例: 680173, 063-19234, FB-001234）
+- **表形式の場合、部品名の行/列と製造番号の行/列の対応を正確に認識**
+- 部品名と製造番号が同じ行にある場合、必ず対で抽出
+- 部品名が列ヘッダー、製造番号が各セルの場合も対応
+
+**重要：容器番号は抽出不要です**
 
 ## 抽出要件：
-- 表形式の場合、各行を個別に処理
-- 部品No.は完全な番号を抽出（ハイフン、数字含む）
-- グレード情報は照合用として最優先で抽出
-- 部品No.情報は転記用として正確に抽出
+- 表形式データの場合、各行を個別に処理し、部品名と製造番号の対応関係を保持
+- 小さい文字や薄い文字も見逃さない
+- 手書き文字も可能な限り読み取る
+- 部品の順序を保持
+- データがない部品は配列から除外（nullではなく）
 ${baseInstruction}
 `;
 
@@ -369,35 +379,58 @@ function getFastExtractionPrompt(fileType: string): string {
 
     case 'mill_sheet_list':
       return `
-このミルシート一覧から、以下のJSONフォーマットで重要データを抽出してください：
+このミルシート一覧から、以下のJSONフォーマットで部品情報を正確に抽出してください：
 
 {
   "product_grade": "製品グレード（例: NM-810FC, A5052TD-H32, SUS304）",
-  "mill_sheet_data": [
+  "parts": [
     {
-      "container_no": "容器No.",
-      "shell_no": "SHELLのNo.（例: 063-19234）",
-      "shell_flange_a_no": "SHELL FRANGE-AのNo.（例: FA-001234）",
-      "shell_flange_b_no": "SHELL FRANGE-BのNo.（例: FB-001234）",
-      "cover_ring_no": "COVER RINGのNo.（例: CR-001234）"
+      "part_name": "SHELL",
+      "manufacturing_no": "680173"
+    },
+    {
+      "part_name": "SHELL FLANGE-A",
+      "manufacturing_no": "680174"
+    },
+    {
+      "part_name": "SHELL FLANGE-B",
+      "manufacturing_no": "680175"
+    },
+    {
+      "part_name": "COVER RING",
+      "manufacturing_no": "680176"
     }
   ],
-  "container_no": "代表容器No.（最初の容器番号）",
-  "shell_no": "代表SHELLのNo.（最初のSHELL番号）",
-  "shell_flange_a_no": "代表SHELL FRANGE-AのNo.（最初のFRANGE-A番号）",
-  "shell_flange_b_no": "代表SHELL FRANGE-BのNo.（最初のFRANGE-B番号）",
-  "cover_ring_no": "代表COVER RINGのNo.（最初のCOVER RING番号）",
-  "confidence_score": 0.9
+  "confidence_score": 0.95
 }
 
 **最重要抽出ルール：**
-- **product_grade**: グレード・規格・材質情報を最優先で抽出（照合項目）
-- **部品No.**: 完全な番号を抽出（ハイフン、英数字含む）
-- **mill_sheet_data**: 表形式の場合は全行を配列で抽出
-- **代表値**: 配列の最初の値を個別フィールドにも設定
-- 表の各行を個別のオブジェクトとして抽出
-- 容器番号の順序を保持
-- データがない場合はnull
+
+### 1. 製品グレード（必須）
+- グレード・規格・材質情報を最優先で抽出（照合項目）
+- 例: NM-810FC, A5052TD-H32, SUS304
+
+### 2. 部品情報（必須・対で抽出）
+**各部品について、部品名と製造番号を必ず対で抽出してください：**
+
+**部品名の表記ゆれに注意：**
+- "SHELL" または "シェル" → "SHELL"
+- "SHELL FLANGE-A", "SHELL FRANGE-A", "シェルフランジA" → "SHELL FLANGE-A"
+- "SHELL FLANGE-B", "SHELL FRANGE-B", "シェルフランジB" → "SHELL FLANGE-B"
+- "COVER RING", "カバーリング" → "COVER RING"
+
+**製造番号の抽出ルール：**
+- 各部品名に対応する製造番号・管理番号・証明書番号を抽出
+- 完全な番号を抽出（ハイフン、英数字含む）
+- 例: 680173, 063-19234, FB-001234, CR-001234
+- 表形式の場合、部品名と製造番号の対応関係を保持
+- 部品名の行/列と製造番号の行/列の対応を正確に認識
+
+**抽出要件：**
+- 容器番号は抽出不要
+- 表形式の場合、各行を個別に処理し、部品名と製造番号を対で抽出
+- 部品の順序を保持
+- データがない場合はnullではなく、その部品を配列から除外
 - JSONのみ出力、説明文不要
 `;
 

@@ -8,6 +8,7 @@ import { SidebarNavigation } from '../layout/sidebar-navigation';
 import { AcceptanceRecordDashboard } from '../inspection/acceptance-record-dashboard';
 import { AdminDashboard } from '@/components/admin/admin-dashboard';
 import { ManagementDashboard } from '../management/management-dashboard';
+import { IssueList } from '@/components/issues/issue-list';
 import { AcceptanceInspectionRecord } from '@/lib/types/database';
 import { useState } from 'react';
 
@@ -41,7 +42,7 @@ interface AcceptanceStandard {
 
 export default function Dashboard() {
   const { user, signOut } = useAuth();
-  const [currentView, setCurrentView] = useState<'inspection' | 'records' | 'management' | 'record-detail' | 'master-edit'>('inspection');
+  const [currentView, setCurrentView] = useState<'inspection' | 'records' | 'issues' | 'management' | 'record-detail' | 'master-edit'>('inspection');
   const [selectedRecord, setSelectedRecord] = useState<AcceptanceRecord | null>(null);
   const [selectedMaster, setSelectedMaster] = useState<AcceptanceStandard | null>(null);
 
@@ -58,25 +59,9 @@ export default function Dashboard() {
       const { data, error } = await supabase
         .from('acceptance_inspection_records')
         .insert({
-          record_title: `${masterData.product_grade} 受入検査記録 #${Date.now()}`,
-          record_description: `${masterData.product_grade}の受入検査記録表`,
           product_grade: masterData.product_grade,
-          dimension_drawing_no: masterData.standard_dimension_drawing,
-          assembly_drawing_no: masterData.standard_assembly_drawing,
-          // マスタデータから材質情報を初期設定
-          shell_material_spec: masterData.shell_standard_material,
-          shell_flange_a_material_spec: masterData.shell_flange_standard_material,
-          shell_flange_b_material_spec: masterData.shell_flange_standard_material,
-          cover_ring_material_spec: masterData.cover_ring_standard_material,
-          // デフォルト値
-          shell_material_consistency: false,
-          shell_flange_a_material_consistency: false,
-          shell_flange_b_material_consistency: false,
-          cover_ring_material_consistency: false,
-          dimension_result_abnormal: null,  // 未検査
-          ndt_result_abnormal: null,        // 未検査
-          appearance_result_abnormal: null, // 未検査
-          color_tone_result_abnormal: null, // 未検査
+          dimension_drawing: masterData.standard_dimension_drawing,
+          assembly_drawing: masterData.standard_assembly_drawing,
           status: 'draft',
           ocr_status: 'pending',
           approval_status: 'pending',
@@ -86,7 +71,9 @@ export default function Dashboard() {
         .single();
 
       if (error) {
-        throw new Error('検査記録の作成に失敗しました');
+        console.error('検査記録作成エラー詳細:', JSON.stringify(error, null, 2));
+        console.error('エラーオブジェクト:', error);
+        throw new Error(`検査記録の作成に失敗しました: ${error.message || JSON.stringify(error)}`);
       }
 
       // 作成した記録表を選択して詳細画面に移動
@@ -218,6 +205,10 @@ export default function Dashboard() {
             onSelectRecord={(record) => handleSelectRecord(record as any)}
             onNewRecord={handleNewRecord}
           />
+        )}
+        
+        {currentView === 'issues' && (
+          <IssueList />
         )}
         
         {currentView === 'management' && (

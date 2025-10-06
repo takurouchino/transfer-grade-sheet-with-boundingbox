@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// 新規検査記録の作成
+// 新規検査記録の作成（v2: マスタ選択ベース）
 export async function POST(request: NextRequest) {
   try {
     const { supabase, user, error: authError } = await getSupabaseFromRequest(request);
@@ -94,39 +94,53 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: authError || '認証されていません' }, { status: 401 });
     }
 
-    const body: CreateInspectionRecordRequest = await request.json();
+    const body = await request.json();
     const {
-      inspection_report_file_id,
-      mill_sheet_file_id,
-      material_report_file_id,
-      auto_generate_from_files = true
+      product_grade,  // ← ユーザーが選択したマスタのグレード（必須）
+      inspector_name,
+      inspection_date
     } = body;
 
-    // 最低1つのファイルIDが必要
-    if (!inspection_report_file_id && !mill_sheet_file_id && !material_report_file_id) {
+    // マスタグレードは必須
+    if (!product_grade) {
       return NextResponse.json(
-        { error: '最低1つのアップロードファイルIDが必要です' },
+        { error: 'product_grade（マスタ選択）が必要です' },
         { status: 400 }
       );
     }
 
-    let recordData: any = {
-      inspection_report_file_id: inspection_report_file_id || null,
-      mill_sheet_file_id: mill_sheet_file_id || null,
-      material_report_file_id: material_report_file_id || null,
-      approval_status: 'pending',
-    };
+    // マスタデータの存在確認（部品情報も含む）
+    const { data: master, error: masterError } = await supabase
+      .from('acceptance_standards')
+      .select(`
+        id,
+        product_grade,
+        standard_dimension_drawing,
+        standard_assembly_drawing,
+        measurement_locations!inner(id, code, name, display_order),
+        appearance_inspection_items!inner(id, code, name, display_order),
+        part_items(id, category, display_name, field_key, data_type, reference_value, source_document, action_type, display_order, is_active)
+      `)
+      .eq('product_grade', product_grade)
+      .eq('is_active', true)
+      .single();
 
-    // ファイルから自動生成する場合
-    if (auto_generate_from_files) {
-      const extractedData = await extractDataFromUploadedFiles(supabase, {
-        inspection_report_id: inspection_report_file_id,
-        mill_sheet_id: mill_sheet_file_id,
-        material_report_id: material_report_file_id,
-      });
-
-      recordData = { ...recordData, ...extractedData };
+    if (masterError || !master) {
+      return NextResponse.json(
+        { error: `グレード ${product_grade} のマスタデータが見つかりません` },
+        { status: 404 }
+      );
     }
+
+    // 検査記録を作成（マスタと紐付け）
+    let recordData: any = {
+      product_grade: product_grade,  // ← 選択されたマスタのグレード
+      inspector_name: inspector_name || null,
+      inspection_date: inspection_date || new Date().toISOString().split('T')[0],
+      approval_status: 'pending',
+      status: 'draft',
+      ocr_status: 'pending'
+    };
 
     // 検査記録を作成
     const { data, error } = await supabase
@@ -138,36 +152,22 @@ export async function POST(request: NextRequest) {
     if (error) {
       console.error('Inspection record creation error:', error);
       return NextResponse.json(
-        { error: '検査記録の作成に失敗しました' },
+        { error: '検査記録の作成に失敗しました', details: error.message },
         { status: 500 }
       );
-    }
-
-    // 作成した記録とリンクするファイルの関連付けを更新
-    if (inspection_report_file_id) {
-      await supabase
-        .from('uploaded_files')
-        .update({ related_record_id: data.id })
-        .eq('id', inspection_report_file_id);
-    }
-
-    if (mill_sheet_file_id) {
-      await supabase
-        .from('uploaded_files')
-        .update({ related_record_id: data.id })
-        .eq('id', mill_sheet_file_id);
-    }
-
-    if (material_report_file_id) {
-      await supabase
-        .from('uploaded_files')
-        .update({ related_record_id: data.id })
-        .eq('id', material_report_file_id);
     }
 
     return NextResponse.json({
       message: '検査記録が作成されました',
       record: data,
+      master_data: {
+        product_grade: master.product_grade,
+        dimension_drawing: master.standard_dimension_drawing,
+        assembly_drawing: master.standard_assembly_drawing,
+        measurement_locations: master.measurement_locations.sort((a: any, b: any) => a.display_order - b.display_order),
+        appearance_items: master.appearance_inspection_items.sort((a: any, b: any) => a.display_order - b.display_order),
+        part_items: (master.part_items || []).filter((item: any) => item.is_active).sort((a: any, b: any) => a.display_order - b.display_order)
+      }
     }, { status: 201 });
 
   } catch (error) {

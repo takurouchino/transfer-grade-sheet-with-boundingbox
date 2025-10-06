@@ -73,13 +73,20 @@ export interface StructuredData {
   appearance_inspection_result?: string;    // 外観検査結果
   color_tone_inspection_result?: string;    // 色調検査結果
   
-  // ミルシート一覧項目（データベーステーブル: mill_sheet_lists）
-  container_no?: string;                    // 容器No.
-  shell_no?: string;                        // SHELL No.
-  shell_flange_a_no?: string;              // SHELL FRANGE-A No.
-  shell_flange_b_no?: string;              // SHELL FRANGE-B No.
-  cover_ring_no?: string;                  // COVER RING No.
-  mill_sheet_data?: Array<{                // ミルシート配列データ
+  // ミルシート一覧項目（新形式）
+  parts?: Array<{                           // 部品情報配列（新形式）
+    part_name: string;                      // 部品名（SHELL、SHELL FLANGE-A等）
+    manufacturing_no: string;               // 製造番号
+    confidence?: number;                    // 信頼度
+  }>;
+  
+  // ミルシート一覧項目（旧形式・後方互換性のため残す）
+  container_no?: string;                    // 容器No.（非推奨）
+  shell_no?: string;                        // SHELL No.（非推奨）
+  shell_flange_a_no?: string;              // SHELL FRANGE-A No.（非推奨）
+  shell_flange_b_no?: string;              // SHELL FRANGE-B No.（非推奨）
+  cover_ring_no?: string;                  // COVER RING No.（非推奨）
+  mill_sheet_data?: Array<{                // ミルシート配列データ（非推奨）
     container_no: string;
     shell_no?: string;
     shell_flange_a_no?: string;
@@ -155,25 +162,32 @@ export const FIELD_MAPPINGS: Record<FileType, FieldMapping> = {
   inspection_report: {
     // 照合項目
     'product_grade': 'product_grade',
-    'dimension_drawing_no': 'dimension_drawing_no',
-    'assembly_drawing_no': 'assembly_drawing_no',
+    'dimension_drawing': 'dimension_drawing',
+    'assembly_drawing': 'assembly_drawing',
+    'dimension_drawing_no': 'dimension_drawing',  // 後方互換性
+    'assembly_drawing_no': 'assembly_drawing',    // 後方互換性
     
     // 転記項目
     'container_serial_no_text': 'container_serial_no',
+    'container_no_start': 'container_no_start',
+    'container_no_end': 'container_no_end',
     'declared_quantity': 'quantity',
     
-    // 検査結果項目
-    'ndt_inspection_result': 'ndt_result_abnormal',
-    'appearance_inspection_result': 'appearance_result_abnormal',
-    'color_tone_inspection_result': 'color_tone_result_abnormal',
+    // 検査結果項目（純粋に転記、判定は手動）
+    'ndt_inspection_result': 'ndt_result',
+    'appearance_inspection_result': 'appearance_result',
+    'color_tone_inspection_result': 'color_tone_result',
+    'ndt_result': 'ndt_result',              // V2形式
+    'appearance_result': 'appearance_result', // V2形式
+    'color_tone_result': 'color_tone_result', // V2形式
     
     // 後方互換性
     'grade': 'product_grade',
     'container_numbers': 'container_serial_no', // 配列は特別処理
     'quantity': 'quantity',
-    'nondestructive_inspection': 'ndt_result_abnormal',
-    'appearance': 'appearance_result_abnormal',
-    'color_tone': 'color_tone_result_abnormal',
+    'nondestructive_inspection': 'ndt_result',
+    'appearance': 'appearance_result',
+    'color_tone': 'color_tone_result',
   },
   
   mill_sheet_list: {

@@ -32,6 +32,8 @@ import {
 } from '@/lib/data/master-data-service';
 import { FieldClassificationManager } from '../master-data/field-classification-manager';
 import { FieldClassificationConfig, DEFAULT_FIELD_CLASSIFICATION } from '@/lib/types/field-classification';
+import { MeasurementLocationManager } from '../master-data/measurement-location-manager';
+import { PartItemManager } from '../master-data/part-item-manager';
 
 interface AcceptanceStandard {
   id: string;
@@ -77,7 +79,7 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
   }>({ tolerances: [], methods: [], frequencies: [] });
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['basic', 'materials', 'field-classification']));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['basic', 'part-items', 'field-classification']));
 
   // 初期化処理
   useEffect(() => {
@@ -114,12 +116,12 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
             product_grade: '',
             standard_dimension_drawing: '',
             standard_assembly_drawing: '',
-            shell_part_name: 'シェル',
-            shell_standard_material: '',
-            shell_flange_part_name: 'フランジ',
-            shell_flange_standard_material: '',
-            cover_ring_part_name: 'カバーリング',
-            cover_ring_standard_material: '',
+            shell_part_name: null,
+            shell_standard_material: null,
+            shell_flange_part_name: null,
+            shell_flange_standard_material: null,
+            cover_ring_part_name: null,
+            cover_ring_standard_material: null,
             ...defaultSettings,
             field_classification: DEFAULT_FIELD_CLASSIFICATION, // デフォルト項目分類
             is_active: true,
@@ -203,46 +205,96 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
       let result;
       if (isNew) {
         // 新規作成
+        // acceptance_standardsテーブルに存在するカラムのみを抽出
         const insertData = {
-          ...formData,
-          id: undefined, // 自動生成
-          created_at: undefined, // 自動生成
-          updated_at: new Date().toISOString(),
+          product_grade: formData.product_grade,
+          standard_dimension_drawing: formData.standard_dimension_drawing,
+          standard_assembly_drawing: formData.standard_assembly_drawing,
+          shell_part_name: formData.shell_part_name,
+          shell_standard_material: formData.shell_standard_material,
+          shell_flange_part_name: formData.shell_flange_part_name,
+          shell_flange_standard_material: formData.shell_flange_standard_material,
+          cover_ring_part_name: formData.cover_ring_part_name,
+          cover_ring_standard_material: formData.cover_ring_standard_material,
+          is_active: formData.is_active,
+          version: formData.version,
           created_by: session.user.id,
           updated_by: session.user.id,
           field_classification: formData.field_classification ? JSON.stringify(formData.field_classification) : null
         };
         
-        console.log('Insert data:', Object.keys(insertData));
+        console.log('=== INSERT実行 ===');
+        console.log('Insert data keys:', Object.keys(insertData));
+        console.log('Insert data (full):', JSON.stringify(insertData, null, 2));
         
-        const { data, error } = await supabase
+        const insertResult: any = await supabase
           .from('acceptance_standards')
-          .insert(insertData)
+          .insert(insertData as any)
           .select()
           .single();
 
-        if (error) throw error;
-        result = data;
+        console.log('=== INSERT結果 ===');
+        console.log('insertResult:', insertResult);
+        console.log('insertResult.error:', insertResult.error);
+        console.log('insertResult.data:', insertResult.data);
+        
+        if (insertResult.error) {
+          console.error('=== INSERT ERROR詳細 ===');
+          console.error('Error message:', insertResult.error.message);
+          console.error('Error code:', insertResult.error.code);
+          console.error('Error details:', insertResult.error.details);
+          console.error('Error hint:', insertResult.error.hint);
+          console.error('Full error object:', JSON.stringify(insertResult.error, null, 2));
+          throw insertResult.error;
+        }
+        result = insertResult.data;
       } else {
         // 更新
+        // acceptance_standardsテーブルに存在するカラムのみを抽出
         const updateData = {
-          ...formData,
+          product_grade: formData.product_grade,
+          standard_dimension_drawing: formData.standard_dimension_drawing,
+          standard_assembly_drawing: formData.standard_assembly_drawing,
+          shell_part_name: formData.shell_part_name,
+          shell_standard_material: formData.shell_standard_material,
+          shell_flange_part_name: formData.shell_flange_part_name,
+          shell_flange_standard_material: formData.shell_flange_standard_material,
+          cover_ring_part_name: formData.cover_ring_part_name,
+          cover_ring_standard_material: formData.cover_ring_standard_material,
+          is_active: formData.is_active,
+          version: formData.version,
           updated_at: new Date().toISOString(),
           updated_by: session.user.id,
           field_classification: formData.field_classification ? JSON.stringify(formData.field_classification) : null
         };
         
-        console.log('Update data:', Object.keys(updateData));
+        console.log('=== UPDATE実行 ===');
+        console.log('Update data keys:', Object.keys(updateData));
+        console.log('Update data (full):', JSON.stringify(updateData, null, 2));
+        console.log('Update target id:', formData.id);
         
-        const { data, error } = await supabase
+        const updateResult: any = await supabase
           .from('acceptance_standards')
           .update(updateData as any)
           .eq('id', formData.id)
           .select()
           .single();
 
-        if (error) throw error;
-        result = data;
+        console.log('=== UPDATE結果 ===');
+        console.log('updateResult:', updateResult);
+        console.log('updateResult.error:', updateResult.error);
+        console.log('updateResult.data:', updateResult.data);
+        
+        if (updateResult.error) {
+          console.error('=== UPDATE ERROR詳細 ===');
+          console.error('Error message:', updateResult.error.message);
+          console.error('Error code:', updateResult.error.code);
+          console.error('Error details:', updateResult.error.details);
+          console.error('Error hint:', updateResult.error.hint);
+          console.error('Full error object:', JSON.stringify(updateResult.error, null, 2));
+          throw updateResult.error;
+        }
+        result = updateResult.data;
       }
 
       setHasChanges(false);
@@ -251,7 +303,12 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
       toast.success(isNew ? 'マスタデータが作成されました' : 'マスタデータが更新されました');
 
     } catch (error: any) {
+      console.error('=== CATCH ERROR ===');
       console.error('Save error:', error);
+      console.error('Error type:', typeof error);
+      console.error('Error constructor:', error?.constructor?.name);
+      console.error('Error keys:', Object.keys(error || {}));
+      console.error('Error as JSON:', JSON.stringify(error, Object.getOwnPropertyNames(error), 2));
       console.error('Error details:', {
         message: error?.message,
         code: error?.code,
@@ -260,7 +317,21 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
         formData: formData ? Object.keys(formData) : 'null'
       });
       
-      const errorMessage = error?.message || error?.details || 'unknown error';
+      // エラーメッセージの構築
+      let errorMessage = 'unknown error';
+      if (error?.message) {
+        errorMessage = error.message;
+      } else if (error?.details) {
+        errorMessage = error.details;
+      } else if (error?.hint) {
+        errorMessage = error.hint;
+      } else if (typeof error === 'string') {
+        errorMessage = error;
+      } else if (error?.code) {
+        errorMessage = `Error code: ${error.code}`;
+      }
+      
+      console.error('Final error message:', errorMessage);
       toast.error(`保存中にエラーが発生しました: ${errorMessage}`);
     } finally {
       setLoading(false);
@@ -405,88 +476,36 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
         </Collapsible>
       </Card>
 
-      {/* 材質情報 */}
+      {/* 部品情報管理 */}
       <Card>
         <Collapsible 
-          open={expandedSections.has('materials')} 
-          onOpenChange={() => toggleSection('materials')}
+          open={expandedSections.has('part-items')} 
+          onOpenChange={() => toggleSection('part-items')}
         >
           <CollapsibleTrigger asChild>
             <CardHeader className="cursor-pointer hover:bg-gray-50">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-base">材質情報</CardTitle>
-                {expandedSections.has('materials') ? (
+                <CardTitle className="text-base">部品情報</CardTitle>
+                {expandedSections.has('part-items') ? (
                   <ChevronDown className="h-4 w-4" />
                 ) : (
                   <ChevronRight className="h-4 w-4" />
                 )}
               </div>
+              <CardDescription className="mt-1">
+                各部品の部品名・部品番号・材質を設定します（動的管理）
+              </CardDescription>
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="shell_part_name">シェル部品名</Label>
-                  <Input
-                    id="shell_part_name"
-                    value={formData.shell_part_name || ''}
-                    onChange={(e) => handleFieldChange('shell_part_name', e.target.value)}
-                    placeholder="例: シェル"
-                  />
+            <CardContent>
+              {formData?.id ? (
+                <PartItemManager standardId={formData.id} />
+              ) : (
+                <div className="text-sm text-gray-500 p-4 text-center">
+                  マスタを保存後に部品情報を設定できます
                 </div>
-                <div>
-                  <Label htmlFor="shell_standard_material">シェル標準材質</Label>
-                  <Input
-                    id="shell_standard_material"
-                    value={formData.shell_standard_material || ''}
-                    onChange={(e) => handleFieldChange('shell_standard_material', e.target.value)}
-                    placeholder="例: A5052TD-H32"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="shell_flange_part_name">フランジ部品名</Label>
-                  <Input
-                    id="shell_flange_part_name"
-                    value={formData.shell_flange_part_name || ''}
-                    onChange={(e) => handleFieldChange('shell_flange_part_name', e.target.value)}
-                    placeholder="例: フランジ"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="shell_flange_standard_material">フランジ標準材質</Label>
-                  <Input
-                    id="shell_flange_standard_material"
-                    value={formData.shell_flange_standard_material || ''}
-                    onChange={(e) => handleFieldChange('shell_flange_standard_material', e.target.value)}
-                    placeholder="例: A5052BE-H112"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="cover_ring_part_name">カバーリング部品名</Label>
-                  <Input
-                    id="cover_ring_part_name"
-                    value={formData.cover_ring_part_name || ''}
-                    onChange={(e) => handleFieldChange('cover_ring_part_name', e.target.value)}
-                    placeholder="例: カバーリング"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="cover_ring_standard_material">カバーリング標準材質</Label>
-                  <Input
-                    id="cover_ring_standard_material"
-                    value={formData.cover_ring_standard_material || ''}
-                    onChange={(e) => handleFieldChange('cover_ring_standard_material', e.target.value)}
-                    placeholder="例: A5052TD-H32"
-                  />
-                </div>
-              </div>
+              )}
             </CardContent>
           </CollapsibleContent>
         </Collapsible>
@@ -501,7 +520,12 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
           <CollapsibleTrigger asChild>
             <CardHeader className="cursor-pointer hover:bg-gray-50">
               <div className="flex items-center justify-between">
+                <div>
                 <CardTitle className="text-base">寸法検査基準</CardTitle>
+                  <CardDescription className="mt-1">
+                    測定箇所、測定方法、測定範囲、検査頻度を設定します
+                  </CardDescription>
+                </div>
                 {expandedSections.has('dimensions') ? (
                   <ChevronDown className="h-4 w-4" />
                 ) : (
@@ -511,464 +535,57 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <CardContent className="space-y-6">
-              {/* 測定A */}
-              <div className="border rounded-lg p-4">
-                <h4 className="font-medium mb-3">測定A (外径)</h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="dimension_a_method">測定方法</Label>
-                    <Select 
-                      value={formData.dimension_a_method || ''} 
-                      onValueChange={(value) => handleFieldChange('dimension_a_method', value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="測定方法を選択" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates.methods.map((method) => (
-                          <SelectItem key={method.key} value={method.value}>
-                            {method.value} ({method.description})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+            <CardContent>
+              {formData?.id ? (
+                <>
+                  <div className="text-xs text-gray-600 mb-2">
+                    マスタID: {formData.id}
                   </div>
-                  <div>
-                    <Label htmlFor="dimension_a_frequency">測定頻度</Label>
-                    <Select 
-                      value={formData.dimension_a_frequency || ''} 
-                      onValueChange={(value) => handleFieldChange('dimension_a_frequency', value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="選択してください" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates.frequencies.map((freq) => (
-                          <SelectItem key={freq.key} value={freq.value}>
-                            {freq.value} ({freq.description})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <MeasurementLocationManager standardId={formData.id} />
+                </>
+              ) : (
+                <div className="text-sm text-gray-500 p-4 text-center">
+                  マスタを保存後に測定箇所を設定できます
                 </div>
-                {/* 公差テンプレート選択 */}
-                <div className="mb-3">
-                  <Label className="text-sm">公差テンプレート</Label>
-                  <Select 
-                    onValueChange={(templateKey) => {
-                      const template = templates.tolerances.find(t => t.key === templateKey);
-                      if (template) {
-                        handleFieldChange('dimension_a_tolerance', template.value);
-                      }
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="テンプレートから選択（任意）" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {templates.tolerances.map((template) => (
-                        <SelectItem key={template.key} value={template.key}>
-                          <div className="flex items-center gap-2">
-                            <Database className="h-3 w-3" />
-                            {template.description} (+{template.value.plus}/{template.value.minus})
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 mt-3">
-                  <div>
-                    <Label htmlFor="dimension_a_range_min">最小値</Label>
-                    <Input
-                      id="dimension_a_range_min"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_a_range?.min || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_a_range', 'min', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_a_range_max">最大値</Label>
-                    <Input
-                      id="dimension_a_range_max"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_a_range?.max || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_a_range', 'max', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_a_tolerance_plus">上限公差</Label>
-                    <Input
-                      id="dimension_a_tolerance_plus"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_a_tolerance?.plus || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_a_tolerance', 'plus', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_a_tolerance_minus">下限公差</Label>
-                    <Input
-                      id="dimension_a_tolerance_minus"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_a_tolerance?.minus || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_a_tolerance', 'minus', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 測定B */}
-              <div className="border rounded-lg p-4">
-                <h4 className="font-medium mb-3">測定B (内径)</h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="dimension_b_method">測定方法</Label>
-                    <Select 
-                      value={formData.dimension_b_method || ''} 
-                      onValueChange={(value) => handleFieldChange('dimension_b_method', value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="測定方法を選択" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates.methods.map((method) => (
-                          <SelectItem key={method.key} value={method.value}>
-                            {method.value} ({method.description})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_b_frequency">測定頻度</Label>
-                    <Select 
-                      value={formData.dimension_b_frequency || ''} 
-                      onValueChange={(value) => handleFieldChange('dimension_b_frequency', value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="選択してください" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates.frequencies.map((freq) => (
-                          <SelectItem key={freq.key} value={freq.value}>
-                            {freq.value} ({freq.description})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                
-                {/* 公差テンプレート選択 */}
-                <div className="mb-3">
-                  <Label className="text-sm">公差テンプレート</Label>
-                  <Select 
-                    onValueChange={(templateKey) => {
-                      const template = templates.tolerances.find(t => t.key === templateKey);
-                      if (template) {
-                        handleFieldChange('dimension_b_tolerance', template.value);
-                      }
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="テンプレートから選択（任意）" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {templates.tolerances.map((template) => (
-                        <SelectItem key={template.key} value={template.key}>
-                          <div className="flex items-center gap-2">
-                            <Database className="h-3 w-3" />
-                            {template.description} (+{template.value.plus}/{template.value.minus})
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 mt-3">
-                  <div>
-                    <Label htmlFor="dimension_b_range_min">最小値</Label>
-                    <Input
-                      id="dimension_b_range_min"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_b_range?.min || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_b_range', 'min', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_b_range_max">最大値</Label>
-                    <Input
-                      id="dimension_b_range_max"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_b_range?.max || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_b_range', 'max', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_b_tolerance_plus">上限公差</Label>
-                    <Input
-                      id="dimension_b_tolerance_plus"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_b_tolerance?.plus || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_b_tolerance', 'plus', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="dimension_b_tolerance_minus">下限公差</Label>
-                    <Input
-                      id="dimension_b_tolerance_minus"
-                      type="number"
-                      step="0.01"
-                      value={formData.dimension_b_tolerance?.minus || ''}
-                      onChange={(e) => handleNestedFieldChange('dimension_b_tolerance', 'minus', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* C～J寸法の動的生成 */}
-              {['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((dimension) => (
-                <div key={dimension} className="border rounded-lg p-4">
-                  <h4 className="font-medium mb-3">測定{dimension.toUpperCase()}</h4>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_method`}>測定方法</Label>
-                      <Select 
-                        value={formData[`dimension_${dimension}_method` as keyof AcceptanceStandard] as string || ''} 
-                        onValueChange={(value) => handleFieldChange(`dimension_${dimension}_method`, value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="測定方法を選択" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {templates.methods.map((method) => (
-                            <SelectItem key={method.key} value={method.value}>
-                              {method.value} ({method.description})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_frequency`}>測定頻度</Label>
-                      <Select 
-                        value={formData[`dimension_${dimension}_frequency` as keyof AcceptanceStandard] as string || ''} 
-                        onValueChange={(value) => handleFieldChange(`dimension_${dimension}_frequency`, value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="選択してください" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {templates.frequencies.map((freq) => (
-                            <SelectItem key={freq.key} value={freq.value}>
-                              {freq.value} ({freq.description})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  
-                  {/* 公差テンプレート選択 */}
-                  <div className="mb-3 mt-3">
-                    <Label className="text-sm">公差テンプレート</Label>
-                    <Select 
-                      onValueChange={(templateKey) => {
-                        const template = templates.tolerances.find(t => t.key === templateKey);
-                        if (template) {
-                          handleFieldChange(`dimension_${dimension}_tolerance`, template.value);
-                        }
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="テンプレートから選択（任意）" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates.tolerances.map((template) => (
-                          <SelectItem key={template.key} value={template.key}>
-                            <div className="flex items-center gap-2">
-                              <Database className="h-3 w-3" />
-                              {template.description} (+{template.value.plus}/{template.value.minus})
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-2 mt-3">
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_range_min`}>最小値</Label>
-                      <Input
-                        id={`dimension_${dimension}_range_min`}
-                        type="number"
-                        step="0.01"
-                        value={(formData[`dimension_${dimension}_range` as keyof AcceptanceStandard] as any)?.min || ''}
-                        onChange={(e) => handleNestedFieldChange(`dimension_${dimension}_range`, 'min', parseFloat(e.target.value) || 0)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_range_max`}>最大値</Label>
-                      <Input
-                        id={`dimension_${dimension}_range_max`}
-                        type="number"
-                        step="0.01"
-                        value={(formData[`dimension_${dimension}_range` as keyof AcceptanceStandard] as any)?.max || ''}
-                        onChange={(e) => handleNestedFieldChange(`dimension_${dimension}_range`, 'max', parseFloat(e.target.value) || 0)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_tolerance_plus`}>上限公差</Label>
-                      <Input
-                        id={`dimension_${dimension}_tolerance_plus`}
-                        type="number"
-                        step="0.01"
-                        value={(formData[`dimension_${dimension}_tolerance` as keyof AcceptanceStandard] as any)?.plus || ''}
-                        onChange={(e) => handleNestedFieldChange(`dimension_${dimension}_tolerance`, 'plus', parseFloat(e.target.value) || 0)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor={`dimension_${dimension}_tolerance_minus`}>下限公差</Label>
-                      <Input
-                        id={`dimension_${dimension}_tolerance_minus`}
-                        type="number"
-                        step="0.01"
-                        value={(formData[`dimension_${dimension}_tolerance` as keyof AcceptanceStandard] as any)?.minus || ''}
-                        onChange={(e) => handleNestedFieldChange(`dimension_${dimension}_tolerance`, 'minus', parseFloat(e.target.value) || 0)}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
+              )}
             </CardContent>
           </CollapsibleContent>
         </Collapsible>
       </Card>
 
-      {/* 検査項目区分 */}
+      {/* 項目分類設定セクション */}
       <Card>
-        <Collapsible 
-          open={expandedSections.has('inspection')} 
-          onOpenChange={() => toggleSection('inspection')}
-        >
-          <CollapsibleTrigger asChild>
-            <CardHeader className="cursor-pointer hover:bg-gray-50">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base">検査項目区分</CardTitle>
-                {expandedSections.has('inspection') ? (
-                  <ChevronDown className="h-4 w-4" />
-                ) : (
-                  <ChevronRight className="h-4 w-4" />
-                )}
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* 照合対象項目 */}
-                <div className="space-y-3">
-                  <h4 className="font-medium text-blue-700 flex items-center gap-1">
-                    <Target className="h-4 w-4" />
-                    照合対象項目
-                  </h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="p-3 bg-blue-50 rounded border border-blue-200">
-                      <div className="font-medium">① グレード</div>
-                      <div className="text-xs text-blue-700 mt-1">OCR抽出値とマスタ値を照合</div>
-                    </div>
-                    <div className="p-3 bg-blue-50 rounded border border-blue-200">
-                      <div className="font-medium">② 寸法測定箇所指定図</div>
-                      <div className="text-xs text-blue-700 mt-1">図面番号の一致確認</div>
-                    </div>
-                    <div className="p-3 bg-blue-50 rounded border border-blue-200">
-                      <div className="font-medium">③ 組立・部品図番号</div>
-                      <div className="text-xs text-blue-700 mt-1">図面番号の一致確認</div>
-                    </div>
-                    <div className="p-3 bg-blue-50 rounded border border-blue-200">
-                      <div className="font-medium">④ 容器寸法測定結果</div>
-                      <div className="text-xs text-blue-700 mt-1">公差範囲内かどうかを判定</div>
-                    </div>
-                    <div className="p-3 bg-blue-50 rounded border border-blue-200">
-                      <div className="font-medium">⑤ 各種検査結果</div>
-                      <div className="text-xs text-blue-700 mt-1">非破壊・外観・色調検査の合否判定</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 転記対象項目 */}
-                <div className="space-y-3">
-                  <h4 className="font-medium text-green-700 flex items-center gap-1">
-                    <Clipboard className="h-4 w-4" />
-                    転記対象項目
-                  </h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="p-3 bg-green-50 rounded border border-green-200">
-                      <div className="font-medium">シリアルNo</div>
-                      <div className="text-xs text-green-700 mt-1">OCRで抽出した容器番号をそのまま転記</div>
-                    </div>
-                    <div className="p-3 bg-green-50 rounded border border-green-200">
-                      <div className="font-medium">ミルシート製造番号</div>
-                      <div className="text-xs text-green-700 mt-1">OCRで抽出した製造番号をそのまま転記</div>
-                    </div>
-                    <div className="p-3 bg-green-50 rounded border border-green-200">
-                      <div className="font-medium">材質</div>
-                      <div className="text-xs text-green-700 mt-1">OCRで抽出した材質情報をそのまま転記</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </CollapsibleContent>
-        </Collapsible>
-        
-        {/* 項目分類設定セクション */}
         <Collapsible 
           open={expandedSections.has('field-classification')} 
           onOpenChange={() => toggleSection('field-classification')}
         >
           <CollapsibleTrigger asChild>
-            <Card className="cursor-pointer hover:bg-gray-50 transition-colors">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+            <CardHeader className="cursor-pointer hover:bg-gray-50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
                     <Settings className="h-4 w-4" />
                     項目分類設定
-                  </div>
-                  {expandedSections.has('field-classification') ? 
-                    <ChevronDown className="h-4 w-4" /> : 
-                    <ChevronRight className="h-4 w-4" />
-                  }
-                </CardTitle>
-                <CardDescription>
-                  受入検査記録表の各項目を照合・転記・手動入力に分類
-                </CardDescription>
-              </CardHeader>
-            </Card>
+                  </CardTitle>
+                  <CardDescription className="mt-1">
+                    各項目を照合・転記・手動入力に分類
+                  </CardDescription>
+                </div>
+                {expandedSections.has('field-classification') ? 
+                  <ChevronDown className="h-4 w-4" /> : 
+                  <ChevronRight className="h-4 w-4" />
+                }
+              </div>
+            </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <Card>
-              <CardContent className="pt-6">
-                {formData?.field_classification && (
+            <CardContent>
                   <FieldClassificationManager
-                    currentClassification={formData.field_classification}
+                currentClassification={formData.field_classification || DEFAULT_FIELD_CLASSIFICATION}
                     onClassificationChange={handleFieldClassificationChange}
                     disabled={loading}
                   />
-                )}
               </CardContent>
-            </Card>
           </CollapsibleContent>
         </Collapsible>
       </Card>

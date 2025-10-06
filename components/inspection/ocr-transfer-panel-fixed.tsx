@@ -58,6 +58,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
   const [selectedFileType, setSelectedFileType] = useState<string>('inspection_report');
   const [uploadingFiles, setUploadingFiles] = useState<File[]>([]);
   const [updatingFileType, setUpdatingFileType] = useState<string | null>(null);
+  const [extractingPartItems, setExtractingPartItems] = useState(false);
 
   // ファイル種別更新機能
   const handleFileTypeUpdate = async (fileId: string, newFileType: string) => {
@@ -71,13 +72,15 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
       }
 
       // データベースのファイル種別を更新
-      const { data, error } = await supabase
+      const updateResult = await (supabase as any)
         .from('uploaded_files')
         .update({ file_type: newFileType })
         .eq('id', fileId)
         .eq('uploaded_by', session.user.id) // セキュリティ確保
         .select()
         .single();
+      
+      const { data, error } = updateResult;
 
       if (error) {
         console.error('ファイル種別更新エラー:', error);
@@ -153,7 +156,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
       console.log('files count:', files?.length || 0);
       console.log('recordId used:', recordId);
       if (files && files.length > 0) {
-        files.forEach((file, index) => {
+        (files as any[]).forEach((file: any, index: number) => {
           console.log(`DBファイル ${index}:`);
           console.log('  id:', file.id);
           console.log('  filename:', file.filename);
@@ -172,7 +175,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         console.log('files count:', files.length);
         
         const validFiles = files
-          .filter(file => {
+          .filter((file: any) => {
             const hasId = !!(file.id && typeof file.id === 'string' && file.id.trim() !== '');
             console.log(`ファイルフィルタ:`, {
               filename: file.filename,
@@ -182,7 +185,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
             });
             return hasId;
           })
-          .map((file, index) => {
+          .map((file: any, index: number) => {
             const convertedFile = {
               id: file.id,
               filename: file.filename,
@@ -304,12 +307,14 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
           if (result.id) {
             console.log(`related_record_id更新開始 (${file.name}):`, { fileId: result.id, recordId });
             
-            const { data: updateData, error: updateError } = await supabase
+            const updateResult = await (supabase as any)
               .from('uploaded_files')
-              .update({ related_record_id: recordId })
+              .update({ related_record_id: recordId } as any)
               .eq('id', result.id)
               .select()
               .single();
+            
+            const { data: updateData, error: updateError } = updateResult;
               
             if (updateError) {
               console.error(`related_record_id更新エラー (${file.name}):`, updateError);
@@ -445,19 +450,25 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         throw new Error('認証が必要です');
       }
 
-      // OCR API呼び出し
+      // ファイル種別に応じてAPIエンドポイントを選択
+      const isMillSheet = file.file_type === 'mill_sheet_list';
+      const apiEndpoint = isMillSheet ? '/api/ocr/extract-mill-sheet' : '/api/ocr/extract-v2';
+      
       const requestBody = {
-        fileId: file.id,
-        fileType: file.file_type
+        file_ids: [file.id],
+        record_id: recordId  // 検査記録IDを渡す
       };
       
-      console.log('=== OCR APIリクエスト送信 ===');
+      console.log('=== OCR API リクエスト送信 ===');
+      console.log('file_type:', file.file_type);
+      console.log('isMillSheet:', isMillSheet);
+      console.log('api_endpoint:', apiEndpoint);
       console.log('request body:', requestBody);
       console.log('request body JSON:', JSON.stringify(requestBody, null, 2));
-      console.log('fileId in request:', requestBody.fileId);
-      console.log('fileType in request:', requestBody.fileType);
+      console.log('file_ids in request:', requestBody.file_ids);
+      console.log('record_id in request:', requestBody.record_id);
       
-      const response = await fetch('/api/ocr/extract', {
+      const response = await fetch(apiEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -482,36 +493,41 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         
         console.error('=== OCR API エラー ===');
         console.error('error data:', errorData);
-        console.error('sent fileId:', requestBody.fileId);
-        console.error('sent fileType:', requestBody.fileType);
+        console.error('sent file_ids:', requestBody.file_ids);
+        console.error('sent record_id:', requestBody.record_id);
         console.error('sent request body:', JSON.stringify(requestBody, null, 2));
         
         throw new Error(errorData.error || 'OCR処理に失敗しました');
       }
 
       const result = await response.json();
-      console.log('OCR処理成功:', result);
+      console.log('OCR処理成功（V2 API）:', result);
+      
+      // V2 APIのレスポンス形式: { results: [...] }
+      const fileResult = result.results?.[0];
+      if (!fileResult || fileResult.status !== 'success') {
+        throw new Error('OCR処理に失敗しました');
+      }
+      
+      const ocrData = fileResult.ocr_result;  // InspectionReportDataV2形式
+      
+      console.log('OCR結果データ:', ocrData);
+      console.log('容器数:', ocrData.containers?.length || 0);
       
       // ファイル種別の確実な取得
-      const fileType = result.file_type || file.file_type || 'unassigned';
-      console.log('ファイル種別確認:', {
-        result_file_type: result.file_type,
-        file_file_type: file.file_type,
-        final_file_type: fileType
-      });
+      const fileType = file.file_type || 'inspection_report';
       
       // OCRResultModal用の形式に変換
       const modalData = {
-        extractedText: result.ocr_result?.extractedText || '',
-        structuredData: result.structured_data || {}, // ← キー名を変換
-        confidence: result.ocr_result?.confidence || 0,
-        processingStatus: result.processing_status || 'completed',
-        file_type: fileType // ← ファイル種別を確実に設定
+        extractedText: ocrData.raw_text || '',
+        structuredData: ocrData,  // InspectionReportDataV2全体を渡す
+        confidence: ocrData.confidence?.product_grade || 0.9,
+        processingStatus: 'completed',
+        file_type: fileType
       };
       
       console.log('モーダル用に変換したデータ:', modalData);
-      console.log('変換前のstructured_data:', result.structured_data);
-      console.log('変換後のstructuredData:', modalData.structuredData);
+      console.log('V2形式のOCR結果:', ocrData);
       
       setOcrResults(modalData);
       setModalFile(file);
@@ -523,16 +539,16 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
           f.id === file.id 
             ? { 
                 ...f, 
-                file_type: fileType, // ← ファイル種別も更新
-                ocr_processing_status: result.processing_status || 'completed', 
-                ocr_extracted_data: result.structured_data,
-                ocr_confidence_score: result.confidence
+                file_type: fileType,
+                ocr_processing_status: 'completed', 
+                ocr_extracted_data: ocrData,
+                ocr_confidence_score: ocrData.confidence?.product_grade || 0.9
               }
             : f
         )
       );
 
-      toast.success('OCR処理が完了しました');
+      toast.success('OCR処理が完了しました。データはデータベースに保存されました。');
 
     } catch (error: any) {
       console.error('OCR処理エラー:', error);
@@ -547,6 +563,64 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
     console.log('モーダルからのデータ転記:', editedData);
     onDataTransfer(editedData);
     setShowOCRModal(false);
+  };
+
+  // 部品情報OCR抽出処理（ミルシート・材料検査成績表）
+  const handlePartItemsExtraction = async (file: UploadedFile) => {
+    try {
+      // ファイル種別チェック
+      if (file.file_type !== 'mill_sheet_list' && file.file_type !== 'material_inspection_report') {
+        toast.error('部品情報抽出はミルシートまたは材料検査成績表のみ対応しています');
+        return;
+      }
+
+      setExtractingPartItems(true);
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証が必要です');
+      }
+
+      console.log('=== 部品情報OCR抽出開始 ===');
+      console.log('file:', file);
+      console.log('file_type:', file.file_type);
+
+      // 部品情報抽出API呼び出し
+      const response = await fetch('/api/ocr/extract-part-items', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          file_id: file.id,
+          file_type: file.file_type,
+          inspection_record_id: recordId,
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || '部品情報抽出に失敗しました');
+      }
+
+      const result = await response.json();
+      console.log('部品情報OCR結果:', result);
+
+      toast.success(`部品情報を抽出しました（${result.saved_count}件）`, {
+        description: 'マッチング結果を確認してください'
+      });
+
+      // 画面をリフレッシュして最新データを表示
+      window.location.reload();
+
+    } catch (error: any) {
+      console.error('部品情報OCR抽出エラー:', error);
+      toast.error(`部品情報抽出エラー: ${error.message}`);
+    } finally {
+      setExtractingPartItems(false);
+    }
   };
 
   // OCR処理状況の表示
@@ -713,9 +787,9 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                       <div key={file.id} className={`flex items-center justify-between p-3 border rounded ${
                         file.file_type === 'unassigned' ? 'border-orange-500 bg-orange-50 dark:bg-orange-950' : ''
                       }`}>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 flex-1">
                           <Image className="h-5 w-5 text-muted-foreground" />
-                          <div>
+                          <div className="flex-1">
                             <p className="font-medium text-sm">{file.filename}</p>
                             <p className="text-xs text-muted-foreground">
                               {file.file_type === 'unassigned' 
@@ -725,49 +799,72 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                             </p>
                           </div>
                         </div>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            console.log('=== OCRボタンクリック ===');
-                            console.log('clicked file object:', file);
-                            console.log('clicked file.id:', file.id);
-                            console.log('clicked file.filename:', file.filename);
-                            console.log('clicked file hasId:', !!file.id);
-                            console.log('clicked file keys:', Object.keys(file));
-                            console.log('current uploadedFiles state:');
-                            uploadedFiles.forEach((f, idx) => {
-                              console.log(`  state file ${idx}:`);
-                              console.log('    id:', f.id);
-                              console.log('    filename:', f.filename);
-                              console.log('    hasId:', !!f.id);
-                            });
-                            
-                            handleOCRProcess(file);
-                          }}
-                          disabled={loading || file.ocr_processing_status === 'completed' || file.file_type === 'unassigned'}
-                        >
-                          {loading && selectedFile?.id === file.id ? (
-                            <>
-                              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                              処理中...
-                            </>
-                          ) : file.ocr_processing_status === 'completed' ? (
-                            <>
-                              <CheckCircle className="h-4 w-4 mr-1" />
-                              完了
-                            </>
-                          ) : file.file_type === 'unassigned' ? (
-                            <>
-                              <AlertTriangle className="h-4 w-4 mr-1" />
-                              種別選択必要
-                            </>
-                          ) : (
-                            <>
-                              <Scan className="h-4 w-4 mr-1" />
-                              OCR実行
-                            </>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              console.log('=== OCRボタンクリック ===');
+                              console.log('clicked file object:', file);
+                              console.log('clicked file.id:', file.id);
+                              console.log('clicked file.filename:', file.filename);
+                              console.log('clicked file hasId:', !!file.id);
+                              console.log('clicked file keys:', Object.keys(file));
+                              console.log('current uploadedFiles state:');
+                              uploadedFiles.forEach((f, idx) => {
+                                console.log(`  state file ${idx}:`);
+                                console.log('    id:', f.id);
+                                console.log('    filename:', f.filename);
+                                console.log('    hasId:', !!f.id);
+                              });
+                              
+                              handleOCRProcess(file);
+                            }}
+                            disabled={loading || file.ocr_processing_status === 'completed' || file.file_type === 'unassigned'}
+                          >
+                            {loading && selectedFile?.id === file.id ? (
+                              <>
+                                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                処理中...
+                              </>
+                            ) : file.ocr_processing_status === 'completed' ? (
+                              <>
+                                <CheckCircle className="h-4 w-4 mr-1" />
+                                完了
+                              </>
+                            ) : file.file_type === 'unassigned' ? (
+                              <>
+                                <AlertTriangle className="h-4 w-4 mr-1" />
+                                種別選択必要
+                              </>
+                            ) : (
+                              <>
+                                <Scan className="h-4 w-4 mr-1" />
+                                OCR実行
+                              </>
+                            )}
+                          </Button>
+                          {/* 部品情報抽出ボタン（材料検査成績表のみ） */}
+                          {file.file_type === 'material_inspection_report' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handlePartItemsExtraction(file)}
+                              disabled={extractingPartItems}
+                            >
+                              {extractingPartItems ? (
+                                <>
+                                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                  抽出中...
+                                </>
+                              ) : (
+                                <>
+                                  <Target className="h-4 w-4 mr-1" />
+                                  部品情報抽出
+                                </>
+                              )}
+                            </Button>
                           )}
-                        </Button>
+                        </div>
                       </div>
                     ))}
                   </div>

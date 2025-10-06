@@ -68,15 +68,18 @@ export function AcceptanceRecordDashboard({ onSelectRecord, onNewRecord }: Accep
       const { data, error } = await query;
 
       if (error) {
-        console.error('Records fetch error:', error);
-        throw new Error('受入検査記録の取得に失敗しました');
+        console.error('Records fetch error:', JSON.stringify(error, null, 2));
+        console.error('エラーオブジェクト全体:', error);
+        throw new Error(`受入検査記録の取得に失敗しました: ${error.message || JSON.stringify(error)}`);
       }
 
       setRecords((data as any) || []);
 
     } catch (error: any) {
       console.error('Records fetch error:', error);
-      toast.error(`受入検査記録取得エラー: ${error.message}`);
+      console.error('エラーの型:', typeof error);
+      console.error('エラーのJSON:', JSON.stringify(error, null, 2));
+      toast.error(`受入検査記録取得エラー: ${error?.message || String(error)}`);
     } finally {
       setLoading(false);
     }

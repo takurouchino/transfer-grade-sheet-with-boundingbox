@@ -30,6 +30,33 @@ import {
   MoreVertical
 } from 'lucide-react';
 
+interface MeasurementLocation {
+  id: string;
+  acceptance_standard_id: string;
+  code: string;
+  name: string;
+  method: string | null;
+  tolerance: any;
+  range: any;
+  frequency: string | null;
+  display_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface AppearanceInspectionItem {
+  id: string;
+  acceptance_standard_id: string;
+  code: string;
+  name: string;
+  criteria: string | null;
+  display_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 interface AcceptanceStandard {
   id: string;
   product_grade: string;
@@ -44,47 +71,9 @@ interface AcceptanceStandard {
   hex_socket_bolt_part_name?: string | null;
   hex_socket_bolt_standard_material?: string | null;
   
-  // A～J測定項目の完全定義
-  dimension_a_method: string | null;
-  dimension_a_tolerance: any;
-  dimension_a_range: any;
-  dimension_a_frequency: string | null;
-  dimension_b_method: string | null;
-  dimension_b_tolerance: any;
-  dimension_b_range: any;
-  dimension_b_frequency: string | null;
-  dimension_c_method?: string | null;
-  dimension_c_tolerance?: any;
-  dimension_c_range?: any;
-  dimension_c_frequency?: string | null;
-  dimension_d_method?: string | null;
-  dimension_d_tolerance?: any;
-  dimension_d_range?: any;
-  dimension_d_frequency?: string | null;
-  dimension_e_method?: string | null;
-  dimension_e_tolerance?: any;
-  dimension_e_range?: any;
-  dimension_e_frequency?: string | null;
-  dimension_f_method?: string | null;
-  dimension_f_tolerance?: any;
-  dimension_f_range?: any;
-  dimension_f_frequency?: string | null;
-  dimension_g_method?: string | null;
-  dimension_g_tolerance?: any;
-  dimension_g_range?: any;
-  dimension_g_frequency?: string | null;
-  dimension_h_method?: string | null;
-  dimension_h_tolerance?: any;
-  dimension_h_range?: any;
-  dimension_h_frequency?: string | null;
-  dimension_i_method?: string | null;
-  dimension_i_tolerance?: any;
-  dimension_i_range?: any;
-  dimension_i_frequency?: string | null;
-  dimension_j_method?: string | null;
-  dimension_j_tolerance?: any;
-  dimension_j_range?: any;
-  dimension_j_frequency?: string | null;
+  // リレーション
+  measurement_locations?: MeasurementLocation[];
+  appearance_inspection_items?: AppearanceInspectionItem[];
   
   is_active: boolean | null;
   version: number | null;
@@ -153,29 +142,63 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
       setLoading(true);
       console.log('=== マスタデータ取得開始 ===');
       const { supabase } = await import('@/lib/supabase/client');
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        throw new Error('認証トークンが必要です');
+      
+      console.log('セッション確認中...');
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      
+      if (sessionError) {
+        console.error('セッション取得エラー:', sessionError);
+        throw new Error(`認証エラー: ${sessionError.message}`);
       }
+      
+      if (!session) {
+        console.error('セッションが存在しません');
+        throw new Error('認証トークンが必要です。ログインしてください。');
+      }
+      
+      console.log('セッション確認完了:', {
+        userId: session.user?.id,
+        email: session.user?.email
+      });
 
       console.log('データベースクエリ実行中...');
       let query = supabase
         .from('acceptance_standards')
         .select(`
           *,
-          dimension_a_method, dimension_a_tolerance, dimension_a_frequency, dimension_a_range,
-          dimension_b_method, dimension_b_tolerance, dimension_b_frequency, dimension_b_range,
-          dimension_c_method, dimension_c_tolerance, dimension_c_frequency, dimension_c_range,
-          dimension_d_method, dimension_d_tolerance, dimension_d_frequency, dimension_d_range,
-          dimension_e_method, dimension_e_tolerance, dimension_e_frequency, dimension_e_range,
-          dimension_f_method, dimension_f_tolerance, dimension_f_frequency, dimension_f_range,
-          dimension_g_method, dimension_g_tolerance, dimension_g_frequency, dimension_g_range,
-          dimension_h_method, dimension_h_tolerance, dimension_h_frequency, dimension_h_range,
-          dimension_i_method, dimension_i_tolerance, dimension_i_frequency, dimension_i_range,
-          dimension_j_method, dimension_j_tolerance, dimension_j_frequency, dimension_j_range
+          measurement_locations(
+            id,
+            code,
+            name,
+            method,
+            tolerance,
+            range,
+            frequency,
+            display_order,
+            is_active
+          ),
+          appearance_inspection_items(
+            id,
+            code,
+            name,
+            criteria,
+            display_order,
+            is_active
+          ),
+          part_items(
+            id,
+            category,
+            display_name,
+            field_key,
+            data_type,
+            reference_value,
+            source_document,
+            action_type,
+            display_order,
+            is_active
+          )
         `)
-        .order('updated_at', { ascending: false })  // 最新データを優先
-        .order('product_grade', { ascending: true });
+        .order('updated_at', { ascending: false });
 
       // ステータスフィルタ
       if (statusFilter === 'active') {
@@ -191,35 +214,50 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
       const { data, error } = await query;
 
       if (error) {
-        console.error('Master data fetch error:', error);
-        throw new Error('マスタデータの取得に失敗しました');
+        console.error('Supabase エラー詳細:', JSON.stringify(error, null, 2));
+        console.error('エラーオブジェクト全体:', error);
+        throw new Error(`マスタデータの取得に失敗しました: ${error.message || JSON.stringify(error)}`);
+      }
+      
+      if (!data) {
+        console.warn('データがnullまたはundefinedです');
+        setMasterData([]);
+        return;
       }
 
       console.log(`マスタデータ取得成功: ${data?.length || 0}件`);
       console.log('取得したマスタデータ:', data);
       
+      // データをソート：測定箇所と外観検査項目をdisplay_orderでソート
+      const sortedData = (data || []).map((standard: any) => ({
+        ...standard,
+        measurement_locations: (standard.measurement_locations || []).sort(
+          (a: MeasurementLocation, b: MeasurementLocation) => a.display_order - b.display_order
+        ),
+        appearance_inspection_items: (standard.appearance_inspection_items || []).sort(
+          (a: AppearanceInspectionItem, b: AppearanceInspectionItem) => a.display_order - b.display_order
+        )
+      }));
+      
       // NM-810FCの詳細ログ
-      const nm810fc = data?.find(d => d.product_grade === 'NM-810FC');
+      const nm810fc = sortedData?.find(d => d.product_grade === 'NM-810FC');
       if (nm810fc) {
         console.log('NM-810FC詳細データ:', {
           version: nm810fc.version,
           updated_at: nm810fc.updated_at,
-          dimension_c_method: nm810fc.dimension_c_method,
-          dimension_d_method: nm810fc.dimension_d_method,
-          dimension_e_method: nm810fc.dimension_e_method,
-          dimension_f_method: nm810fc.dimension_f_method,
-          dimension_g_method: nm810fc.dimension_g_method,
-          dimension_h_method: nm810fc.dimension_h_method,
-          dimension_i_method: nm810fc.dimension_i_method,
-          dimension_j_method: nm810fc.dimension_j_method
+          measurement_locations_count: nm810fc.measurement_locations?.length || 0,
+          appearance_items_count: nm810fc.appearance_inspection_items?.length || 0,
+          measurement_locations: nm810fc.measurement_locations
         });
       }
       
-      setMasterData((data || []) as AcceptanceStandard[]);
+      setMasterData(sortedData as AcceptanceStandard[]);
 
     } catch (error: any) {
       console.error('Master data fetch error:', error);
-      toast.error(`マスタデータ取得エラー: ${error.message}`);
+      console.error('エラーの型:', typeof error);
+      console.error('エラーのJSON:', JSON.stringify(error, null, 2));
+      toast.error(`マスタデータ取得エラー: ${error?.message || String(error)}`);
     } finally {
       setLoading(false);
       console.log('=== マスタデータ取得完了 ===');
@@ -380,11 +418,15 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
 
   // 照合項目と転記項目の区別表示
   const renderInspectionItems = (master: AcceptanceStandard) => {
+    const measurementSummary = master.measurement_locations && master.measurement_locations.length > 0
+      ? `${master.measurement_locations.length}箇所の測定`
+      : '測定箇所未設定';
+    
     const comparisonItems = [
       { label: 'グレード', value: master.product_grade, type: 'comparison' },
       { label: '寸法測定箇所指定図', value: master.standard_dimension_drawing, type: 'comparison' },
       { label: '組立・部品図番号', value: master.standard_assembly_drawing, type: 'comparison' },
-      { label: '容器寸法測定結果', value: `${master.dimension_a_method || ''} / ${master.dimension_b_method || ''}`, type: 'comparison' }
+      { label: '容器寸法測定結果', value: measurementSummary, type: 'comparison' }
     ];
 
     const transferItems = [
@@ -612,42 +654,37 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
                         </div>
                       </div>
 
-                      {/* 寸法検査基準（A～J全寸法対応） */}
+                      {/* 寸法検査基準（測定箇所） */}
                       <div className="space-y-3">
                         <h4 className="font-medium text-sm text-gray-700">寸法検査基準</h4>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                          {['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((dimension) => {
-                            const method = master[`dimension_${dimension}_method` as keyof typeof master];
-                            const tolerance = master[`dimension_${dimension}_tolerance` as keyof typeof master];
-                            const frequency = master[`dimension_${dimension}_frequency` as keyof typeof master];
-                            const range = master[`dimension_${dimension}_range` as keyof typeof master];
-                            
-                            // データが存在しない場合はスキップ（ただし、設定済みの場合は必ず表示）
-                            if (!method && !tolerance && !frequency && !range) return null;
-                            
-                            return (
-                              <div key={dimension} className="p-2 bg-gray-50 rounded border">
+                        {master.measurement_locations && master.measurement_locations.length > 0 ? (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                            {master.measurement_locations.map((location) => (
+                              <div key={location.id} className="p-2 bg-gray-50 rounded border">
                                 <div className="font-medium text-blue-700">
-                                  {dimension.toUpperCase()}寸法: {method || '未設定'}
+                                  {location.code}寸法: {location.name}
                                 </div>
                                 <div className="text-xs text-gray-600 space-y-1">
+                                  <div>測定法: {location.method || '未設定'}</div>
                                   <div>
-                                    公差: {tolerance ? 
-                                      `+${(tolerance as any)?.plus || 0}/${(tolerance as any)?.minus || 0}` : 
+                                    公差: {location.tolerance ? 
+                                      `+${(location.tolerance as any)?.plus || 0}/${(location.tolerance as any)?.minus || 0}` : 
                                       '未設定'
                                     }
                                   </div>
-                                  <div>頻度: {frequency || '未設定'}</div>
-                                  {range && (
+                                  <div>頻度: {location.frequency || '未設定'}</div>
+                                  {location.range && (
                                     <div>
-                                      範囲: {(range as any)?.min}～{(range as any)?.max}mm
+                                      範囲: {(location.range as any)?.min}～{(location.range as any)?.max}mm
                                     </div>
                                   )}
                                 </div>
                               </div>
-                            );
-                          })}
-                        </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-sm text-gray-500">測定箇所が設定されていません</div>
+                        )}
                       </div>
                     </div>
 
@@ -666,158 +703,64 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
                               <Target className="h-4 w-4" />
                               分解数・容器・部材・寸法測定
                             </h4>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-xs border-collapse border border-gray-300">
-                                <thead>
-                                  <tr className="bg-gray-100">
-                                    <th className="border border-gray-300 px-2 py-1 text-left">測定箇所</th>
-                                    <th className="border border-gray-300 px-2 py-1">A</th>
-                                    <th className="border border-gray-300 px-2 py-1">B</th>
-                                    <th className="border border-gray-300 px-2 py-1">C</th>
-                                    <th className="border border-gray-300 px-2 py-1">D</th>
-                                    <th className="border border-gray-300 px-2 py-1">E</th>
-                                    <th className="border border-gray-300 px-2 py-1">F</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">測定法</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_a_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_b_method || 'メジャー'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_c_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_d_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_e_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_f_method || 'マイクロ'}</td>
-                                  </tr>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">寸法値(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">φ239</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">1000</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">φ215</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">7.5</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">φ230</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">0</td>
-                                  </tr>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">公差(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">+0.5<br/>-0.25</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">-1</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">-0.35</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">+0.3</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">0</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">-0.1</td>
-                                  </tr>
-                                  <tr className="bg-yellow-50">
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">頻度</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_a_frequency || '1/5'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_b_frequency || '全数'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_c_frequency || '1/5'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_d_frequency || '全数'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_e_frequency || '1/5'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_f_frequency || '1/5'}</td>
-                                  </tr>
-                                  <tr className="bg-blue-50">
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">寸法範囲(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">12.75～13.00</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">999～1000</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">238.65～238.95</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">215.1～215.3</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">7.50～7.75</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">229.9～230.0</td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                              
-                              {/* G～J測定箇所 */}
-                              <table className="w-full text-xs border-collapse border border-gray-300 mt-4">
-                                <thead>
-                                  <tr className="bg-gray-100">
-                                    <th className="border border-gray-300 px-2 py-1 text-left">測定箇所</th>
-                                    <th className="border border-gray-300 px-2 py-1">G</th>
-                                    <th className="border border-gray-300 px-2 py-1">H</th>
-                                    <th className="border border-gray-300 px-2 py-1">I</th>
-                                    <th className="border border-gray-300 px-2 py-1">J</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">測定法</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_g_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_h_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_i_method || 'ノギス'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_j_method || 'マイクロ'}</td>
-                                  </tr>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">寸法値(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_g_range ? 
-                                        `φ${((master.dimension_g_range as any)?.min + (master.dimension_g_range as any)?.max) / 2}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_h_range ? 
-                                        `φ${((master.dimension_h_range as any)?.min + (master.dimension_h_range as any)?.max) / 2}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_i_range ? 
-                                        `${((master.dimension_i_range as any)?.min + (master.dimension_i_range as any)?.max) / 2}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_j_range ? 
-                                        `φ${((master.dimension_j_range as any)?.min + (master.dimension_j_range as any)?.max) / 2}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                  </tr>
-                                  <tr>
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">公差(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_g_tolerance ? 
-                                        `${(master.dimension_g_tolerance as any)?.plus || 0}\n${(master.dimension_g_tolerance as any)?.minus || 0}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_h_tolerance ? 
-                                        `+${(master.dimension_h_tolerance as any)?.plus || 0}\n+${(master.dimension_h_tolerance as any)?.minus || 0}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_i_tolerance ? 
-                                        `+${(master.dimension_i_tolerance as any)?.plus || 0}\n${(master.dimension_i_tolerance as any)?.minus || 0}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">
-                                      {master.dimension_j_tolerance ? 
-                                        `${(master.dimension_j_tolerance as any)?.plus || 0}\n${(master.dimension_j_tolerance as any)?.minus || 0}` : 
-                                        '-'
-                                      }
-                                    </td>
-                                  </tr>
-                                  <tr className="bg-yellow-50">
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">頻度</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_g_frequency || '1/5'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_h_frequency || '全数'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_i_frequency || '1/5'}</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center">{master.dimension_j_frequency || '1/5'}</td>
-                                  </tr>
-                                  <tr className="bg-blue-50">
-                                    <td className="border border-gray-300 px-2 py-1 font-medium">寸法範囲(mm)</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">248.65～248.95</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">215.1～215.3</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">7.50～7.75</td>
-                                    <td className="border border-gray-300 px-2 py-1 text-center text-xs">239.9～240.0</td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
+                            {master.measurement_locations && master.measurement_locations.length > 0 ? (
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-xs border-collapse border border-gray-300">
+                                  <thead>
+                                    <tr className="bg-gray-100">
+                                      <th className="border border-gray-300 px-2 py-1 text-left">測定箇所</th>
+                                      {master.measurement_locations.map((location) => (
+                                        <th key={location.id} className="border border-gray-300 px-2 py-1">{location.code}</th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    <tr>
+                                      <td className="border border-gray-300 px-2 py-1 font-medium">名称</td>
+                                      {master.measurement_locations.map((location) => (
+                                        <td key={location.id} className="border border-gray-300 px-2 py-1 text-center">{location.name || '-'}</td>
+                                      ))}
+                                    </tr>
+                                    <tr>
+                                      <td className="border border-gray-300 px-2 py-1 font-medium">測定法</td>
+                                      {master.measurement_locations.map((location) => (
+                                        <td key={location.id} className="border border-gray-300 px-2 py-1 text-center">{location.method || '-'}</td>
+                                      ))}
+                                    </tr>
+                                    <tr>
+                                      <td className="border border-gray-300 px-2 py-1 font-medium">公差(mm)</td>
+                                      {master.measurement_locations.map((location) => (
+                                        <td key={location.id} className="border border-gray-300 px-2 py-1 text-center">
+                                          {location.tolerance ? 
+                                            `+${(location.tolerance as any)?.plus || 0}/${(location.tolerance as any)?.minus || 0}` : 
+                                            '-'
+                                          }
+                                        </td>
+                                      ))}
+                                    </tr>
+                                    <tr className="bg-yellow-50">
+                                      <td className="border border-gray-300 px-2 py-1 font-medium">頻度</td>
+                                      {master.measurement_locations.map((location) => (
+                                        <td key={location.id} className="border border-gray-300 px-2 py-1 text-center">{location.frequency || '-'}</td>
+                                      ))}
+                                    </tr>
+                                    <tr className="bg-blue-50">
+                                      <td className="border border-gray-300 px-2 py-1 font-medium">寸法範囲(mm)</td>
+                                      {master.measurement_locations.map((location) => (
+                                        <td key={location.id} className="border border-gray-300 px-2 py-1 text-center text-xs">
+                                          {location.range ? 
+                                            `${(location.range as any)?.min}～${(location.range as any)?.max}` : 
+                                            '-'
+                                          }
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <div className="text-sm text-gray-500">測定箇所が設定されていません</div>
+                            )}
                           </div>
 
                           {/* 分解数・容器・部材材質 */}

@@ -91,39 +91,21 @@ export function FieldClassificationManager({
       title: '基本情報',
       fields: [
         'product_grade',
-        'container_serial_no', 
+        'container_no_start',
+        'container_no_end',
         'quantity',
-        'dimension_drawing_no',
-        'assembly_drawing_no',
+        'dimension_drawing',
+        'assembly_drawing',
         'inspection_date',
         'inspector_name'
       ] as (keyof FieldClassificationConfig)[]
     },
     {
-      title: '材質情報',
+      title: '部品情報（汎用）',
       fields: [
-        'shell_material_spec',
-        'shell_flange_a_material_spec',
-        'shell_flange_b_material_spec',
-        'cover_ring_material_spec'
-      ] as (keyof FieldClassificationConfig)[]
-    },
-    {
-      title: '製造番号',
-      fields: [
-        'shell_manufacturing_no',
-        'shell_flange_a_manufacturing_no',
-        'shell_flange_b_manufacturing_no',
-        'cover_ring_manufacturing_no'
-      ] as (keyof FieldClassificationConfig)[]
-    },
-    {
-      title: '検査結果',
-      fields: [
-        'dimension_result_abnormal',
-        'ndt_result_abnormal',
-        'appearance_result_abnormal',
-        'color_tone_result_abnormal'
+        'part_name',      // 部品名
+        'part_no',        // 部品番号（転記項目）
+        'part_material'   // 材質
       ] as (keyof FieldClassificationConfig)[]
     }
   ];
