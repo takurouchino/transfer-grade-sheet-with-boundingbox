@@ -410,6 +410,51 @@ async function extractDataFromUploadedFiles(
           extractedData.cover_ring_material_consistency = true;
         }
         
+        // 部品情報配列からの動的抽出（オプション機能）
+        // 部品名が含まれていない材料検査成績表もあるため、部品情報はオプション
+        if (structuredData?.parts && Array.isArray(structuredData.parts)) {
+          console.log('材料検査成績表の部品情報を処理中（オプション）:', structuredData.parts);
+          
+          for (const part of structuredData.parts) {
+            const partName = part.part_name?.toLowerCase() || '';
+            const partNumber = part.part_number;
+            const material = part.material;
+            
+            console.log('部品情報処理:', { partName, partNumber, material });
+            
+            // 部品名に基づく材質の自動反映
+            if (partName.includes('shell') || partName.includes('シェル')) {
+              if (partNumber && !extractedData.shell_manufacturing_no) {
+                extractedData.shell_manufacturing_no = partNumber;
+              }
+              if (material && !extractedData.shell_material_consistency) {
+                extractedData.shell_material_consistency = true;
+              }
+            } else if (partName.includes('flange') && partName.includes('a') || partName.includes('フランジ') && partName.includes('a')) {
+              if (partNumber && !extractedData.shell_flange_a_manufacturing_no) {
+                extractedData.shell_flange_a_manufacturing_no = partNumber;
+              }
+              if (material && !extractedData.shell_flange_a_material_consistency) {
+                extractedData.shell_flange_a_material_consistency = true;
+              }
+            } else if (partName.includes('flange') && partName.includes('b') || partName.includes('フランジ') && partName.includes('b')) {
+              if (partNumber && !extractedData.shell_flange_b_manufacturing_no) {
+                extractedData.shell_flange_b_manufacturing_no = partNumber;
+              }
+              if (material && !extractedData.shell_flange_b_material_consistency) {
+                extractedData.shell_flange_b_material_consistency = true;
+              }
+            } else if (partName.includes('cover') || partName.includes('カバー')) {
+              if (partNumber && !extractedData.cover_ring_manufacturing_no) {
+                extractedData.cover_ring_manufacturing_no = partNumber;
+              }
+              if (material && !extractedData.cover_ring_material_consistency) {
+                extractedData.cover_ring_material_consistency = true;
+              }
+            }
+          }
+        }
+        
         console.log('材料検査成績表抽出完了:', {
           shell_consistency: extractedData.shell_material_consistency,
           flange_a_consistency: extractedData.shell_flange_a_material_consistency,

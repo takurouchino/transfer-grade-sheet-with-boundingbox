@@ -130,6 +130,58 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     }
   };
 
+  // 文書全体から作業番号候補を抽出する関数
+  const extractWorkNumberCandidates = (text: string): string[] => {
+    console.log('=== 作業番号候補抽出開始 ===');
+    console.log('入力テキスト:', text);
+    
+    const candidates: string[] = [];
+    
+    // パターン1: 6桁の数字（例: 680173）
+    const sixDigitPattern = /\b\d{6}\b/g;
+    let match;
+    while ((match = sixDigitPattern.exec(text)) !== null) {
+      const number = match[0];
+      const numValue = parseInt(number);
+      // 作業番号らしい範囲をフィルタリング（250000-999999）
+      if (numValue >= 250000 && numValue <= 999999) {
+        candidates.push(number);
+        console.log('6桁数字候補を発見:', number);
+      }
+    }
+    
+    // パターン2: ハイフンを含む番号（例: 063-19234, 004-38435）
+    const hyphenPattern = /\b\d{3}-\d{5}\b/g;
+    while ((match = hyphenPattern.exec(text)) !== null) {
+      candidates.push(match[0]);
+      console.log('ハイフン番号候補を発見:', match[0]);
+    }
+    
+    // パターン3: 英数字の組み合わせ（例: LOT-001234, W-2024-001）
+    const alphanumericPattern = /\b[A-Z]{2,4}-\d{4,6}\b/g;
+    while ((match = alphanumericPattern.exec(text)) !== null) {
+      candidates.push(match[0]);
+      console.log('英数字組み合わせ候補を発見:', match[0]);
+    }
+    
+    // パターン4: 作業番号関連のラベル付近の数値
+    const workNumberLabels = ['作業番号', '製造番号', 'Work No', 'Manufacturing No', 'ロット番号', 'Lot No', '管理番号', 'Order No', '受注番号', '制作No', 'ODER No'];
+    for (const label of workNumberLabels) {
+      const labelPattern = new RegExp(`${label}[\\s:：]*([\\d\\w-]+)`, 'gi');
+      const labelMatch = labelPattern.exec(text);
+      if (labelMatch && labelMatch[1]) {
+        const value = labelMatch[1].trim();
+        if (value && !candidates.includes(value)) {
+          candidates.push(value);
+          console.log(`ラベル「${label}」付近の候補を発見:`, value);
+        }
+      }
+    }
+    
+    console.log('抽出された作業番号候補:', candidates);
+    return candidates;
+  };
+
   // 文字列から容器番号を抽出する関数
   const extractContainerNumbersFromString = (text: string): string[] => {
     console.log('=== 文字列から容器番号抽出 ===');
@@ -249,6 +301,69 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     console.log('safeRawData.quantity:', safeRawData.quantity);
     console.log('safeRawData.dimension_drawing:', safeRawData.dimension_drawing);
     console.log('safeRawData.assembly_drawing:', safeRawData.assembly_drawing);
+    
+    // 材料検査成績表のデバッグログ
+    console.log('=== 材料検査成績表フィールド確認 ===');
+    console.log('work_number:', safeRawData.work_number);
+    console.log('manufacturing_no:', safeRawData.manufacturing_no);
+    console.log('work_no:', safeRawData.work_no);
+    console.log('product_grade:', safeRawData.product_grade);
+    console.log('material_specification:', safeRawData.material_specification);
+    console.log('product_spec:', safeRawData.product_spec);
+    console.log('specification:', safeRawData.specification);
+    
+    // 材料検査成績表の特別処理：検査成績表のデータから材料検査用データを抽出
+    let extractedWorkNumber = '';
+    let extractedMaterialSpec = '';
+    
+    // 作業番号の抽出（複数のフィールドから試行）
+    // 材料規格（product_grade）は作業番号ではないため除外
+    if (safeRawData.work_number) {
+      extractedWorkNumber = safeRawData.work_number;
+    } else if (safeRawData.manufacturing_no) {
+      extractedWorkNumber = safeRawData.manufacturing_no;
+    } else if (safeRawData.work_no) {
+      extractedWorkNumber = safeRawData.work_no;
+    } else {
+      // フォールバック: 文書全体から作業番号候補を検索
+      const workNumberCandidates = extractWorkNumberCandidates(ocrResult.extractedText);
+      if (workNumberCandidates.length > 0) {
+        extractedWorkNumber = workNumberCandidates[0];
+        console.log('フォールバック処理で作業番号候補を発見:', workNumberCandidates);
+      }
+    }
+    // product_gradeは材料規格のため作業番号として使用しない
+    
+    // 材質規格の抽出（複数のフィールドから試行）
+    if (safeRawData.material_specification) {
+      extractedMaterialSpec = safeRawData.material_specification;
+    } else if (safeRawData.product_spec) {
+      extractedMaterialSpec = safeRawData.product_spec;
+    } else if (safeRawData.specification) {
+      extractedMaterialSpec = safeRawData.specification;
+    } else if (safeRawData.product_grade) {
+      // 検査成績表のproduct_gradeから材質規格を抽出（例: A5056TE-H112）
+      extractedMaterialSpec = safeRawData.product_grade;
+    }
+    
+    console.log('=== 材料検査成績表抽出結果詳細 ===');
+    console.log('入力データ:', safeRawData);
+    console.log('作業番号抽出試行:', {
+      work_number: safeRawData.work_number,
+      manufacturing_no: safeRawData.manufacturing_no,
+      work_no: safeRawData.work_no,
+      product_grade: safeRawData.product_grade
+    });
+    console.log('材質規格抽出試行:', {
+      material_specification: safeRawData.material_specification,
+      product_spec: safeRawData.product_spec,
+      specification: safeRawData.specification,
+      product_grade: safeRawData.product_grade
+    });
+    console.log('最終抽出結果:', {
+      extractedWorkNumber,
+      extractedMaterialSpec
+    });
     
     return {
       // 基本情報
@@ -391,9 +506,9 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       // ミルシート項目（新形式：parts配列）
       parts: safeRawData.parts || undefined,
       
-      // 材料検査項目
-      work_number: safeRawData.work_number || '',
-      material_specification: safeRawData.material_specification || '',
+      // 材料検査項目（抽出ロジックで処理された値を使用）
+      work_number: extractedWorkNumber,
+      material_specification: extractedMaterialSpec,
       
       // 検査日
       inspection_date: safeRawData.inspection_date || safeRawData.test_date || safeRawData.date || '',
@@ -942,6 +1057,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
+                    
                     <div>
                       <Label htmlFor="work_number" className="text-sm font-medium">
                         作業番号 <Badge variant="outline" className="ml-2">照合用</Badge>
@@ -950,29 +1066,101 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                         id="work_number"
                         value={editedData.work_number || ''}
                         onChange={(e) => handleFieldChange('work_number' as any, e.target.value)}
-                        placeholder="例: 680173, LOT-001234, W-2024-001"
+                        placeholder={editedData.work_number ? '' : "例: 680173, LOT-001234, W-2024-001"}
                         className="bg-blue-50"
                       />
                       <p className="text-xs text-muted-foreground mt-1">
-                        検査記録表の製造番号との照合に使用
+                        検査記録表の作業番号との照合に使用
                       </p>
                     </div>
                     
                     <div>
                       <Label htmlFor="material_specification" className="text-sm font-medium">
-                        材質規格 <Badge variant="outline" className="ml-2">照合用</Badge>
+                        部品材質 <Badge variant="outline" className="ml-2">照合用</Badge>
                       </Label>
                       <Input
                         id="material_specification"
                         value={editedData.material_specification || ''}
                         onChange={(e) => handleFieldChange('material_specification' as any, e.target.value)}
-                        placeholder="例: SUS304, A5052TD-H32, NM-810FC"
+                        placeholder={editedData.material_specification ? '' : "例: SUS304, A5052TD-H32, NM-810FC"}
                         className="bg-blue-50"
                       />
                       <p className="text-xs text-muted-foreground mt-1">
                         検査成績表の材質との照合に使用
                       </p>
                     </div>
+                    
+                    {/* 部品情報（新機能） */}
+                    {(editedData as any).parts && (editedData as any).parts.length > 0 && (
+                      <div className="mt-4">
+                        <Label className="text-sm font-medium mb-2 block">
+                          抽出された部品情報 <Badge variant="outline" className="ml-2">照合用</Badge>
+                        </Label>
+                        <div className="space-y-3">
+                          {(editedData as any).parts.map((part: any, index: number) => (
+                            <div key={index} className="p-4 bg-blue-50 rounded border border-blue-200">
+                              <div className="grid grid-cols-1 gap-3">
+                                {/* 部品名（編集可能） */}
+                                <div>
+                                  <Label className="text-xs text-gray-600 mb-1 block">部品名</Label>
+                                  <Input
+                                    value={part.part_name || ''}
+                                    onChange={(e) => {
+                                      const newParts = [...(editedData as any).parts];
+                                      newParts[index] = { ...newParts[index], part_name: e.target.value };
+                                      handleFieldChange('parts' as any, newParts);
+                                    }}
+                                    placeholder="例: シェル, シェルフランジA, カバーリング"
+                                    className="bg-white"
+                                  />
+                                </div>
+                                
+                                {/* 部品番号（編集可能） */}
+                                <div>
+                                  <Label className="text-xs text-gray-600 mb-1 block">部品番号</Label>
+                                  <Input
+                                    value={part.part_number || ''}
+                                    onChange={(e) => {
+                                      const newParts = [...(editedData as any).parts];
+                                      newParts[index] = { ...newParts[index], part_number: e.target.value };
+                                      handleFieldChange('parts' as any, newParts);
+                                    }}
+                                    placeholder="例: 680173, 063-19234"
+                                    className="bg-white font-mono"
+                                  />
+                                </div>
+                                
+                                {/* 部品材質（編集可能） */}
+                                <div>
+                                  <Label className="text-xs text-gray-600 mb-1 block">部品材質</Label>
+                                  <Input
+                                    value={part.material || ''}
+                                    onChange={(e) => {
+                                      const newParts = [...(editedData as any).parts];
+                                      newParts[index] = { ...newParts[index], material: e.target.value };
+                                      handleFieldChange('parts' as any, newParts);
+                                    }}
+                                    placeholder="例: A5052TD-H32, SUS304"
+                                    className="bg-white font-mono"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-3 p-3 bg-yellow-50 rounded border border-yellow-200">
+                          <p className="text-xs text-yellow-800">
+                            💡 <strong>照合機能:</strong> 部品名と部品番号が検査記録表の製造番号と照合されます
+                          </p>
+                          <p className="text-xs text-yellow-700 mt-1">
+                            • 部品名: シェル、シェルフランジA、シェルフランジB、カバーリング
+                            • 部品番号: 製造番号との一致確認
+                            • 部品材質: 材質規格との一致確認
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
                 </CardContent>
               </Card>
               )}

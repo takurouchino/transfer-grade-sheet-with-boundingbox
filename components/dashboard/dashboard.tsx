@@ -9,7 +9,7 @@ import { AcceptanceRecordDashboard } from '../inspection/acceptance-record-dashb
 import { AdminDashboard } from '@/components/admin/admin-dashboard';
 import { ManagementDashboard } from '../management/management-dashboard';
 import { IssueList } from '@/components/issues/issue-list';
-import { AcceptanceInspectionRecord } from '@/lib/types/database';
+import { AcceptanceInspectionRecord } from '@/lib/types/database-v2';
 import { useState } from 'react';
 
 // 共通の型定義を使用

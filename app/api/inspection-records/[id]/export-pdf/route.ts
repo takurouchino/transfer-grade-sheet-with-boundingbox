@@ -249,8 +249,11 @@ export async function POST(
       throw new Error(`PDF生成に失敗しました: ${basicError instanceof Error ? basicError.message : 'Unknown'}`);
     }
 
-    // ファイル名生成
-    const filename = `inspection_record_${record.record_title || record.id}_${new Date().toISOString().split('T')[0]}.pdf`;
+    // ファイル名生成（マスタ番号-#検査記録の日付-#順序）
+    const masterNumber = record.product_grade || 'UNKNOWN';
+    const inspectionDate = new Date().toISOString().split('T')[0].replace(/-/g, '');
+    const sequence = record.record_no?.split('-').pop() || '001';
+    const filename = `${masterNumber}-${inspectionDate}-${sequence}.pdf`;
 
     // 監査ログ記録（デバッグ用に一時的に無効化）
     console.log('監査ログ記録をスキップ（デバッグモード）:', { filename, status: aiJudgmentResult.status });

@@ -6,6 +6,7 @@ import { OCROperationPanel } from './ocr-operation-panel';
 import { BasicInfoSection } from './basic-info-section';
 import { DimensionResultsSection } from './dimension-results-section';
 import { AppearanceResultsSection } from './appearance-results-section';
+import { toast } from 'sonner';
 
 interface InspectionRecordViewerV2Props {
   recordId: string;
@@ -24,16 +25,16 @@ export function InspectionRecordViewerV2({ recordId }: InspectionRecordViewerV2P
 
   return (
     <div className="flex flex-col h-screen">
-      {/* 上部: OCR操作エリア（40%） */}
-      <div className="h-[40vh] border-b bg-gray-50">
+      {/* 上部: OCR操作エリア（フレキシブル） */}
+      <div className="flex-shrink-0 border-b bg-gray-50">
         <OCROperationPanel 
           recordId={recordId} 
           onOCRComplete={handleOCRComplete}
         />
       </div>
 
-      {/* 下部: データ表示エリア（60%） */}
-      <div className="h-[60vh] overflow-auto">
+      {/* 下部: データ表示エリア（残りの高さ） */}
+      <div className="flex-1 overflow-auto">
         <Tabs defaultValue="basic" className="h-full">
           <div className="border-b bg-white sticky top-0 z-10">
             <TabsList className="w-full justify-start">

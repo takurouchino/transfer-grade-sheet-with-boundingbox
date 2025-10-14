@@ -179,19 +179,36 @@ export async function POST(request: NextRequest) {
         processingStatus = 'failed';
       }
     } else if (finalFileType === 'material_inspection_report') {
-      // 材料検査成績表では寸法データは不要、作業番号と材質規格のみで判定
+      // 材料検査成績表では作業番号、材質規格を基本要件として判定
+      // 部品情報はオプション（部品名が含まれていない材料検査成績表もある）
       const hasWorkNumber = structuredData.work_number || structuredData.manufacturing_no;
       const hasMaterialSpec = structuredData.material_specification || structuredData.product_spec;
+      const hasParts = structuredData.parts && Array.isArray(structuredData.parts) && structuredData.parts.length > 0;
       
-      console.log('材料検査成績表判定:', {
+      console.log('=== 材料検査成績表OCR結果詳細 ===');
+      console.log('抽出された構造化データ:', JSON.stringify(structuredData, null, 2));
+      console.log('作業番号関連フィールド:', {
         work_number: structuredData.work_number,
         manufacturing_no: structuredData.manufacturing_no,
+        work_no: structuredData.work_no
+      });
+      console.log('材質規格関連フィールド:', {
         material_specification: structuredData.material_specification,
         product_spec: structuredData.product_spec,
+        specification: structuredData.specification
+      });
+      console.log('部品情報（オプション）:', {
+        hasParts,
+        partsCount: structuredData.parts?.length || 0,
+        parts: structuredData.parts
+      });
+      console.log('判定結果:', {
         hasWorkNumber,
-        hasMaterialSpec
+        hasMaterialSpec,
+        hasParts
       });
       
+      // 作業番号と材質規格が基本要件、部品情報はオプション
       if (hasWorkNumber && hasMaterialSpec) {
         processingStatus = 'success';
       } else if (hasWorkNumber || hasMaterialSpec) {

@@ -185,8 +185,7 @@ appearance_inspection_items テーブル
 
 ```
 lib/types/
-├── database.ts                     # 基本データベース型
-├── database-v2.ts                 # v2データベース型
+├── database-v2.ts                  # データベース型定義（v2）
 ├── inspection-records.ts          # 検査記録型
 ├── ocr.ts                         # OCR関連型
 ├── issues.ts                      # 課題管理型

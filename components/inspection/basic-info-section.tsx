@@ -59,8 +59,8 @@ export function BasicInfoSection({ recordId, ocrData, refreshKey }: BasicInfoSec
       setRecord(recordData);
 
       // マスタデータ取得（グレードが分かる場合）
-      if (recordData?.product_grade || ocrData?.product_grade) {
-        const grade = recordData?.product_grade || ocrData?.product_grade;
+      if ((recordData as any)?.product_grade || ocrData?.product_grade) {
+        const grade = (recordData as any)?.product_grade || ocrData?.product_grade;
         const { data: master } = await supabase
           .from('acceptance_standards')
           .select('*')
@@ -257,8 +257,8 @@ export function BasicInfoSection({ recordId, ocrData, refreshKey }: BasicInfoSec
                        item.action === 'transcribe' ? '転記' : '判定'}
                     </Badge>
                   </TableCell>
-                  <TableCell>{item.referenceValue || '-'}</TableCell>
-                  <TableCell className={`${bgColor} ${textColor}`}>
+                  <TableCell className="text-sm">{item.referenceValue || '-'}</TableCell>
+                  <TableCell className={`text-sm ${bgColor} ${textColor}`}>
                     {item.ocrValue || '-'}
                     {judgment === false && (
                       <XCircle className="inline-block h-4 w-4 ml-1 text-red-600" />

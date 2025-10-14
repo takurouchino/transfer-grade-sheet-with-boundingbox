@@ -8,6 +8,11 @@ interface MaterialMatchingRequest {
   inspection_record_id?: string;     // 検査記録ID
   manufacturing_no?: string;         // 検査記録表の製造番号
   material_grade?: string;           // 検査成績表の材質
+  parts?: Array<{                    // 部品情報（新機能）
+    part_name: string;
+    part_number: string;
+    material: string;
+  }>;
 }
 
 // 材質照合API（作業番号による照合ロジック）
@@ -25,12 +30,14 @@ export async function POST(request: NextRequest) {
       material_specification, 
       inspection_record_id,
       manufacturing_no, 
-      material_grade 
+      material_grade,
+      parts 
     } = body;
 
-    // 材質照合ロジック（作業番号による照合）
+    // 材質照合ロジック（作業番号・部品名による照合）
     let workNumberMatch = false;
     let materialSpecMatch = false;
+    let partMatches: Array<{part_name: string, part_number: string, material: string, match: boolean}> = [];
     let matchDetails = '';
     let matchedRecord = null;
 
@@ -46,7 +53,55 @@ export async function POST(request: NextRequest) {
       matchDetails += `材質規格照合: ${materialSpecMatch ? '一致' : '不一致'} (材料:${material_specification} vs 検査:${material_grade})\n`;
     }
 
-    // 3. 検査記録の取得（参考情報として）
+    // 3. 部品情報による照合（新機能）
+    if (parts && Array.isArray(parts) && parts.length > 0) {
+      matchDetails += `\n部品情報照合:\n`;
+      
+      for (const part of parts) {
+        const partName = part.part_name?.toLowerCase() || '';
+        const partNumber = part.part_number;
+        const material = part.material;
+        
+        // 部品名に基づく照合ロジック
+        let partMatch = false;
+        let matchReason = '';
+        
+        if (partName.includes('shell') || partName.includes('シェル')) {
+          // シェルの場合：製造番号と材質の照合
+          if (partNumber && manufacturing_no && partNumber === manufacturing_no) {
+            partMatch = true;
+            matchReason = '製造番号一致';
+          }
+          if (material && material_grade && material === material_grade) {
+            partMatch = true;
+            matchReason += matchReason ? ' + 材質一致' : '材質一致';
+          }
+        } else if (partName.includes('flange') || partName.includes('フランジ')) {
+          // フランジの場合：製造番号の照合
+          if (partNumber && manufacturing_no && partNumber === manufacturing_no) {
+            partMatch = true;
+            matchReason = '製造番号一致';
+          }
+        } else if (partName.includes('cover') || partName.includes('カバー')) {
+          // カバーリングの場合：製造番号の照合
+          if (partNumber && manufacturing_no && partNumber === manufacturing_no) {
+            partMatch = true;
+            matchReason = '製造番号一致';
+          }
+        }
+        
+        partMatches.push({
+          part_name: part.part_name,
+          part_number: partNumber,
+          material: material,
+          match: partMatch
+        });
+        
+        matchDetails += `- ${part.part_name}: ${partMatch ? '一致' : '不一致'} (${matchReason || '照合基準なし'})\n`;
+      }
+    }
+
+    // 4. 検査記録の取得（参考情報として）
     if (inspection_record_id) {
       const { data: record, error: recordError } = await supabase
         .from('acceptance_inspection_records')
@@ -59,8 +114,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4. 総合判定
-    const overallMatch = workNumberMatch && materialSpecMatch;
+    // 5. 総合判定（部品情報も考慮）
+    const hasPartMatches = partMatches.length > 0 && partMatches.some(p => p.match);
+    const overallMatch = workNumberMatch && materialSpecMatch && (hasPartMatches || partMatches.length === 0);
     
     if (!work_number && !material_specification) {
       matchDetails += '\n作業番号と材質規格の情報が不足しています';
@@ -75,11 +131,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 5. 照合ステータスの決定
+    // 6. 照合ステータスの決定（部品情報も考慮）
     let matchingStatus: MatchingStatus;
     if (overallMatch) {
       matchingStatus = 'completed';
-    } else if (workNumberMatch || materialSpecMatch) {
+    } else if (workNumberMatch || materialSpecMatch || hasPartMatches) {
       matchingStatus = 'partial';
     } else if (!work_number || !material_specification) {
       matchingStatus = 'pending';
@@ -87,13 +143,14 @@ export async function POST(request: NextRequest) {
       matchingStatus = 'failed';
     }
 
-    // 6. 結果をデータベースに記録（材料検査成績表テーブルを更新）
+    // 7. 結果をデータベースに記録（材料検査成績表テーブルを更新）
     if (work_number) {
       const { error: updateError } = await supabase
         .from('material_inspection_reports')
         .update({
           manufacturing_no: work_number,
           product_spec: material_specification,
+          parts_data: parts, // 部品情報も保存
           updated_at: new Date().toISOString(),
         } as any)
         .eq('manufacturing_no', work_number);
@@ -108,15 +165,17 @@ export async function POST(request: NextRequest) {
       .from('audit_logs')
       .insert({
         user_id: user.id,
-        action: 'material_matching_by_work_number',
+        action: 'material_matching_by_work_number_and_parts',
         table_name: 'material_inspection_reports',
         new_values: {
           work_number,
           material_specification,
           manufacturing_no,
           material_grade,
+          parts,
           work_number_match: workNumberMatch,
           material_spec_match: materialSpecMatch,
+          part_matches: partMatches,
           overall_match: overallMatch,
           match_details: matchDetails,
         },
@@ -140,6 +199,8 @@ export async function POST(request: NextRequest) {
         material_specification,
         manufacturing_no,
         material_grade,
+        parts,
+        part_matches: partMatches,
       },
     });
 

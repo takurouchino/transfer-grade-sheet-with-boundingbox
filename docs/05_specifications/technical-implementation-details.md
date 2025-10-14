@@ -41,11 +41,11 @@ app/api/
 lib/
 ├── ai/
 │   ├── gemini-client.ts                 # Gemini AI OCR処理
-│   └── inspection-report-ocr.ts         # 検査成績表専用OCR
+│   └── inspection-report-ocr-v2.ts      # 検査成績表専用OCR（v2）
 ├── types/
 │   ├── field-classification.ts          # 項目分類型定義
 │   ├── staff-management.ts              # 職員管理型定義
-│   └── database.ts                      # データベース型定義
+│   └── database-v2.ts                   # データベース型定義（v2）
 └── validation/
     └── dimension-tolerance-validator.ts  # 寸法公差検証
 ```

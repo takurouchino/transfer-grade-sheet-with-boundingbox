@@ -19,7 +19,6 @@ import {
   XCircle,
   Loader2,
   AlertTriangle,
-  Target,
   Clipboard
 } from 'lucide-react';
 import { OCRResultModal } from '../ocr/ocr-result-modal';
@@ -58,7 +57,6 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
   const [selectedFileType, setSelectedFileType] = useState<string>('inspection_report');
   const [uploadingFiles, setUploadingFiles] = useState<File[]>([]);
   const [updatingFileType, setUpdatingFileType] = useState<string | null>(null);
-  const [extractingPartItems, setExtractingPartItems] = useState(false);
 
   // ファイル種別更新機能
   const handleFileTypeUpdate = async (fileId: string, newFileType: string) => {
@@ -565,63 +563,6 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
     setShowOCRModal(false);
   };
 
-  // 部品情報OCR抽出処理（ミルシート・材料検査成績表）
-  const handlePartItemsExtraction = async (file: UploadedFile) => {
-    try {
-      // ファイル種別チェック
-      if (file.file_type !== 'mill_sheet_list' && file.file_type !== 'material_inspection_report') {
-        toast.error('部品情報抽出はミルシートまたは材料検査成績表のみ対応しています');
-        return;
-      }
-
-      setExtractingPartItems(true);
-      
-      const { supabase } = await import('@/lib/supabase/client');
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        throw new Error('認証が必要です');
-      }
-
-      console.log('=== 部品情報OCR抽出開始 ===');
-      console.log('file:', file);
-      console.log('file_type:', file.file_type);
-
-      // 部品情報抽出API呼び出し
-      const response = await fetch('/api/ocr/extract-part-items', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          file_id: file.id,
-          file_type: file.file_type,
-          inspection_record_id: recordId,
-        }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || '部品情報抽出に失敗しました');
-      }
-
-      const result = await response.json();
-      console.log('部品情報OCR結果:', result);
-
-      toast.success(`部品情報を抽出しました（${result.saved_count}件）`, {
-        description: 'マッチング結果を確認してください'
-      });
-
-      // 画面をリフレッシュして最新データを表示
-      window.location.reload();
-
-    } catch (error: any) {
-      console.error('部品情報OCR抽出エラー:', error);
-      toast.error(`部品情報抽出エラー: ${error.message}`);
-    } finally {
-      setExtractingPartItems(false);
-    }
-  };
 
   // OCR処理状況の表示
   const getOCRStatusBadge = (status?: string) => {
@@ -843,27 +784,6 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                               </>
                             )}
                           </Button>
-                          {/* 部品情報抽出ボタン（材料検査成績表のみ） */}
-                          {file.file_type === 'material_inspection_report' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handlePartItemsExtraction(file)}
-                              disabled={extractingPartItems}
-                            >
-                              {extractingPartItems ? (
-                                <>
-                                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                                  抽出中...
-                                </>
-                              ) : (
-                                <>
-                                  <Target className="h-4 w-4 mr-1" />
-                                  部品情報抽出
-                                </>
-                              )}
-                            </Button>
-                          )}
                         </div>
                       </div>
                     ))}
