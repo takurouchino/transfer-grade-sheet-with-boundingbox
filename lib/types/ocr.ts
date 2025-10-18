@@ -19,6 +19,28 @@ export interface OCRResult {
   error?: string;
 }
 
+// バウンディングボックス座標（正規化座標: 0.0～1.0）
+export interface BoundingBox {
+  x: number;      // 左上X座標
+  y: number;      // 左上Y座標
+  width: number;  // 幅
+  height: number; // 高さ
+  confidence?: number; // 信頼度（オプション）
+}
+
+// フィールドとバウンディングボックスのマッピング
+export interface FieldBoundingBox {
+  field_name: string;           // フィールド名（例: "product_grade", "container_no"）
+  field_value: string | number; // 抽出された値
+  bounding_box: BoundingBox;    // 位置座標
+  page_number?: number;         // ページ番号（PDFの場合）
+}
+
+// OCR結果に位置情報を追加
+export interface OCRResultWithBoundingBoxes extends OCRResult {
+  bounding_boxes?: FieldBoundingBox[]; // フィールドごとの位置情報
+}
+
 // 寸法測定データの型
 export interface MeasurementData {
   container_no: string;

@@ -89,6 +89,7 @@ export async function POST(request: NextRequest) {
           file_id: fileId,
           filename: file.filename,
           ocr_result: ocrResult,
+          bounding_boxes: ocrResult.bounding_boxes || [],
           status: 'success'
         });
 

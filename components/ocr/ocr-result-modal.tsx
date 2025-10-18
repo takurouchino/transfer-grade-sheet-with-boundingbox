@@ -24,7 +24,9 @@ import {
 } from 'lucide-react';
 import { DimensionDetailModal } from './dimension-detail-modal';
 import { InspectionResultsSimpleModal } from './inspection-results-simple-modal';
-import { FileType, FILE_TYPE_LABELS } from '@/lib/types/ocr';
+import { BoundingBoxOverlay, BoundingBoxLegend } from './bounding-box-overlay';
+import { BoundingBoxModal } from './bounding-box-modal';
+import { FileType, FILE_TYPE_LABELS, FieldBoundingBox } from '@/lib/types/ocr';
 
 interface OCRResultModalProps {
   isOpen: boolean;
@@ -40,6 +42,7 @@ interface OCRResultModalProps {
     confidence: number;
     processingStatus: string;
     file_type?: FileType;
+    bounding_boxes?: FieldBoundingBox[]; // バウンディングボックス情報
   };
   onTransferData: (editedData: any) => void;
 }
@@ -111,6 +114,20 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
   const [transferring, setTransferring] = useState(false);
   const [showDimensionDetail, setShowDimensionDetail] = useState(false);
   const [showInspectionResultsModal, setShowInspectionResultsModal] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
+  const [showLabels, setShowLabels] = useState(true); // ラベル表示（デフォルト: true）
+
+  // モーダル開閉時のデバッグログ
+  useEffect(() => {
+    if (isOpen) {
+      console.log('=== OCRResultModal 開きました ===');
+      console.log('file:', file);
+      console.log('ocrResult:', ocrResult);
+      console.log('bounding_boxes:', ocrResult.bounding_boxes);
+      console.log('bounding_boxes 数:', ocrResult.bounding_boxes?.length || 0);
+    }
+  }, [isOpen, file, ocrResult]);
 
   // 画像URLの取得
   const loadImageUrl = async () => {
@@ -708,6 +725,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
   }
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="h-[95vh] flex flex-col" style={{ width: '1500px', maxWidth: '95vw' }}>
         <DialogHeader>
@@ -740,16 +758,85 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                 <CardTitle className="text-lg flex items-center gap-2">
                   <ImageIcon className="h-5 w-5" />
                   原本
+                  {ocrResult.bounding_boxes && ocrResult.bounding_boxes.length > 0 && (
+                    <>
+                      <Badge variant="outline" className="ml-2 bg-blue-50">
+                        <Eye className="h-3 w-3 mr-1" />
+                        {ocrResult.bounding_boxes.length}個のバウンディングボックス
+                      </Badge>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowLabels(!showLabels)}
+                        className="ml-2"
+                        title="フィールドラベルの表示/非表示を切り替え"
+                      >
+                        {showLabels ? '🏷️ ラベルON' : '🏷️ ラベル'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDebugMode(!debugMode)}
+                        className="ml-2"
+                        title="デバッグモード: ボックスに番号を表示してコンソールにログ出力"
+                      >
+                        {debugMode ? '🔍 デバッグON' : '🔍 デバッグ'}
+                      </Button>
+                    </>
+                  )}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="flex-1 flex items-center justify-center">
+              <CardContent className="flex-1">
                 {imageUrl ? (
-                  <img 
-                    src={imageUrl} 
-                    alt={file.filename}
-                    className="max-w-full max-h-full object-contain"
-                    style={{ maxHeight: 'calc(95vh - 200px)' }}
-                  />
+                  <div className="space-y-3">
+                    {/* デバッグモードの説明 */}
+                    {debugMode && ocrResult.bounding_boxes && ocrResult.bounding_boxes.length > 0 && (
+                      <div className="bg-yellow-50 border border-yellow-200 rounded p-2 text-xs">
+                        <div className="font-semibold text-yellow-800 mb-1">🔍 デバッグモード有効</div>
+                        <div className="text-yellow-700">
+                          • バウンディングボックスに番号を表示<br/>
+                          • ブラウザのコンソール（F12）で座標値を確認できます<br/>
+                          • 番号とコンソールログのインデックスが対応しています
+                        </div>
+                      </div>
+                    )}
+                    
+                    {/* バウンディングボックス凡例 */}
+                    {ocrResult.bounding_boxes && ocrResult.bounding_boxes.length > 0 && !debugMode && (
+                      <BoundingBoxLegend />
+                    )}
+                    
+                    {/* 操作ヒント */}
+                    <div className="bg-blue-50 border border-blue-200 rounded p-2 text-xs text-blue-800">
+                      💡 <strong>画像をダブルクリック</strong>すると拡大表示できます（ズーム・回転・移動が可能）
+                    </div>
+                    
+                    {/* 画像 + バウンディングボックス */}
+                    <div className="border rounded-lg overflow-hidden bg-gray-50 p-2">
+                      {ocrResult.bounding_boxes && ocrResult.bounding_boxes.length > 0 ? (
+                        <BoundingBoxOverlay
+                          imageUrl={imageUrl}
+                          boundingBoxes={ocrResult.bounding_boxes}
+                          selectedField={undefined}
+                          showLabels={showLabels}
+                          showDebugNumbers={debugMode}
+                          onFieldSelect={(fieldName) => {
+                            console.log('選択フィールド:', fieldName);
+                          }}
+                          onDoubleClick={() => setShowImageModal(true)}
+                        />
+                      ) : (
+                        <img 
+                          src={imageUrl} 
+                          alt={file.filename}
+                          className="w-full h-auto object-contain cursor-pointer"
+                          style={{ maxHeight: 'calc(95vh - 300px)' }}
+                          onDoubleClick={() => setShowImageModal(true)}
+                          title="ダブルクリックで拡大表示"
+                        />
+                      )}
+                    </div>
+                  </div>
                 ) : (
                   <div className="text-center p-8">
                     <ImageIcon className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
@@ -1213,7 +1300,20 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
         onClose={() => setShowInspectionResultsModal(false)}
         containers={(editedData as any)?.containers || []}
       />
+
     </Dialog>
+
+    {/* 画像拡大表示モーダル */}
+    {imageUrl && (
+      <BoundingBoxModal
+        isOpen={showImageModal}
+        onClose={() => setShowImageModal(false)}
+        imageUrl={imageUrl}
+        boundingBoxes={ocrResult.bounding_boxes || []}
+        filename={file.filename}
+      />
+    )}
+    </>
   );
 }
 

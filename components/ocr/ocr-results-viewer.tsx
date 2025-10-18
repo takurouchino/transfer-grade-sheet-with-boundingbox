@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { InteractiveDocumentViewer } from './interactive-document-viewer';
+import { BoundingBoxOverlay, BoundingBoxLegend } from './bounding-box-overlay';
 import { 
   Eye, 
   EyeOff, 
@@ -20,7 +21,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Zap
+  Zap,
+  Box
 } from 'lucide-react';
 
 // 統一型定義をインポート
@@ -29,6 +31,7 @@ import {
   type StructuredData,
   type OCRProcessingResult,
   type FileType,
+  type FieldBoundingBox,
   FILE_TYPE_LABELS
 } from '@/lib/types/ocr';
 
@@ -212,8 +215,12 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
 
               {/* 詳細表示 */}
               <Tabs defaultValue="structured" className="w-full">
-                <TabsList className="grid w-full grid-cols-2 h-8">
+                <TabsList className="grid w-full grid-cols-3 h-8">
                   <TabsTrigger value="structured" className="text-xs">構造化データ</TabsTrigger>
+                  <TabsTrigger value="bounding-box" className="text-xs flex items-center gap-1">
+                    <Box className="h-3 w-3" />
+                    バウンディングボックス
+                  </TabsTrigger>
                   <TabsTrigger value="raw" className="text-xs">生テキスト</TabsTrigger>
                 </TabsList>
 
@@ -457,6 +464,39 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
                       </div>
                     )}
                   </div>
+                </TabsContent>
+
+                <TabsContent value="bounding-box" className="mt-2">
+                  {/* バウンディングボックス表示 */}
+                  {(result as any).bounding_boxes && (result as any).bounding_boxes.length > 0 ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <Badge variant="outline" className="bg-blue-50">
+                          <Box className="w-3 h-3 mr-1" />
+                          {(result as any).bounding_boxes.length}個のバウンディングボックス
+                        </Badge>
+                      </div>
+                      
+                      <BoundingBoxLegend />
+                      
+                      <div className="border rounded-lg overflow-hidden bg-gray-50 p-2">
+                        <BoundingBoxOverlay
+                          imageUrl={result.storage_path ? `/api/files/${result.file_id}` : '/placeholder-image.png'}
+                          boundingBoxes={(result as any).bounding_boxes as FieldBoundingBox[]}
+                          selectedField={undefined}
+                          onFieldSelect={(fieldName) => {
+                            console.log('選択フィールド:', fieldName);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 text-center text-sm text-gray-500 bg-gray-50 rounded border-2 border-dashed">
+                      <Box className="h-8 w-8 mx-auto mb-2 text-gray-400" />
+                      <p>このファイルにはバウンディングボックス情報がありません</p>
+                      <p className="text-xs mt-1">OCR処理を再実行するとバウンディングボックスが取得されます</p>
+                    </div>
+                  )}
                 </TabsContent>
 
                 <TabsContent value="raw" className="mt-2">

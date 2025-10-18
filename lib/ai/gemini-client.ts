@@ -1354,3 +1354,147 @@ async function optimizeImageForOCR(fileBuffer: Buffer, mimeType: string): Promis
     return fileBuffer; // エラー時は元のファイルを返す
   }
 }
+
+/**
+ * バウンディングボックス付きOCR処理（新機能）
+ * フェーズ2で追加
+ */
+export async function extractStructuredDataWithBoundingBoxes(
+  fileBuffer: Buffer,
+  mimeType: string,
+  fileName: string,
+  fileType: FileType
+): Promise<{
+  structuredData: StructuredData;
+  boundingBoxes: import('@/lib/types/ocr').FieldBoundingBox[];
+}> {
+  const startTime = Date.now();
+  
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error('GEMINI_API_KEY is not configured');
+    }
+
+    // ファイル形式の確認
+    if (!['application/pdf', 'image/png', 'image/jpeg'].includes(mimeType)) {
+      throw new Error(`Unsupported file type: ${mimeType}`);
+    }
+
+    // 画像サイズの最適化
+    const optimizedBuffer = await optimizeImageForOCR(fileBuffer, mimeType);
+    
+    // Gemini Vision APIに送信するためのデータ準備
+    const imagePart = {
+      inlineData: {
+        data: optimizedBuffer.toString('base64'),
+        mimeType: mimeType,
+      },
+    };
+
+    // バウンディングボックス要求を含むプロンプト
+    const prompt = getFastExtractionPromptWithBoundingBox(fileType);
+
+    console.log('バウンディングボックス付きOCR処理開始:', fileName);
+    
+    // Gemini API呼び出し
+    const result = await fastModel.generateContent([prompt, imagePart]);
+    const response = await result.response;
+    const structuredResponse = response.text();
+    
+    const processingTime = Date.now() - startTime;
+    console.log('バウンディングボックス付きOCR処理完了:', processingTime, 'ms');
+
+    // JSONパース
+    let cleanResponse = structuredResponse;
+    cleanResponse = cleanResponse.replace(/```json\s*/g, '');
+    cleanResponse = cleanResponse.replace(/```\s*$/g, '');
+    cleanResponse = cleanResponse.trim();
+    
+    // JSON抽出
+    const jsonStart = cleanResponse.indexOf('{');
+    const jsonEnd = cleanResponse.lastIndexOf('}');
+    if (jsonStart >= 0 && jsonEnd >= 0) {
+      cleanResponse = cleanResponse.substring(jsonStart, jsonEnd + 1);
+    }
+    
+    const parsed = JSON.parse(cleanResponse);
+    
+    // データとバウンディングボックスを分離
+    const structuredData: StructuredData = {
+      ...(parsed.data || parsed),
+      confidence_score: (parsed.data?.confidence_score || parsed.confidence_score) || 0.7,
+      extraction_timestamp: new Date().toISOString(),
+      extracted_text: structuredResponse,
+    };
+    
+    const boundingBoxes: import('@/lib/types/ocr').FieldBoundingBox[] = parsed.bounding_boxes || [];
+    
+    console.log('抽出完了:', {
+      fields: Object.keys(structuredData).length,
+      boundingBoxes: boundingBoxes.length
+    });
+    
+    return {
+      structuredData,
+      boundingBoxes
+    };
+
+  } catch (error) {
+    console.error('バウンディングボックス付きOCR処理エラー:', error);
+    
+    // フォールバック: 既存の関数を使用（バウンディングボックスなし）
+    console.log('フォールバック: バウンディングボックスなしで処理');
+    const structuredData = await extractStructuredDataDirectly(
+      fileBuffer,
+      mimeType,
+      fileName,
+      fileType
+    );
+    
+    return {
+      structuredData,
+      boundingBoxes: []
+    };
+  }
+}
+
+/**
+ * バウンディングボックス要求を含むプロンプト生成
+ */
+function getFastExtractionPromptWithBoundingBox(fileType: FileType): string {
+  const basePrompt = getFastExtractionPrompt(fileType);
+  
+  return `
+${basePrompt}
+
+## 追加要件: バウンディングボックス情報
+
+抽出した各フィールドについて、画像上の位置座標を正規化座標（0.0～1.0）で返してください。
+
+出力JSON形式を以下のように拡張：
+
+{
+  "data": {
+    // 既存のフィールド（上記と同じ）
+  },
+  "bounding_boxes": [
+    {
+      "field_name": "フィールド名",
+      "field_value": "抽出値",
+      "bounding_box": {
+        "x": 0.0～1.0,
+        "y": 0.0～1.0,
+        "width": 0.0～1.0,
+        "height": 0.0～1.0
+      }
+    }
+  ]
+}
+
+**座標の定義**:
+- x: 左上隅のX座標（画像幅に対する比率）
+- y: 左上隅のY座標（画像高さに対する比率）
+- width: ボックスの幅（画像幅に対する比率）
+- height: ボックスの高さ（画像高さに対する比率）
+`;
+}

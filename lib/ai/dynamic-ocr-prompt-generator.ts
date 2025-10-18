@@ -181,6 +181,55 @@ ${appearanceItems.map(item => `
    - 「異常」「無」「正常」「良好」「合格」「不合格」等のキーワードを正確に抽出
    - 「異常（無・有）」の場合は「無」を抽出
 
+## 追加要件: バウンディングボックス情報
+
+抽出した主要フィールドについて、画像上の位置座標を正規化座標（0.0～1.0）で返してください。
+
+JSON出力に以下のフィールドを追加：
+
+\`\`\`json
+{
+  // 既存のフィールド...
+  
+  "bounding_boxes": [
+    {
+      "field_name": "product_grade",
+      "field_value": "NM-810FC",
+      "bounding_box": {
+        "x": 0.15,
+        "y": 0.08,
+        "width": 0.12,
+        "height": 0.03
+      }
+    },
+    {
+      "field_name": "container_no_start",
+      "field_value": "252296",
+      "bounding_box": {
+        "x": 0.45,
+        "y": 0.12,
+        "width": 0.08,
+        "height": 0.025
+      }
+    }
+  ]
+}
+\`\`\`
+
+**座標の定義**:
+- x: 左上隅のX座標（画像幅に対する比率 0.0～1.0）
+- y: 左上隅のY座標（画像高さに対する比率 0.0～1.0）
+- width: ボックスの幅（画像幅に対する比率 0.0～1.0）
+- height: ボックスの高さ（画像高さに対する比率 0.0～1.0）
+
+**バウンディングボックスが必要な主要フィールド**:
+- product_grade（製品グレード）
+- container_no_start（開始容器番号）
+- container_no_end（終了容器番号）
+- quantity（数量）
+- dimension_drawing（寸法図面番号）
+- assembly_drawing（組立図面番号）
+
 JSON以外は出力しないでください。説明や追加コメントは不要です。
 `;
 }
@@ -272,6 +321,18 @@ export function generateGenericInspectionPrompt(): string {
 - 図面番号は「寸法測定箇所指定図」と「組立・部品図」を区別して抽出
 - 容器番号の範囲を正確に特定
 - すべての測定値を小数点以下まで正確に抽出
+
+## 追加要件: バウンディングボックス情報
+
+抽出した主要フィールドについて、画像上の位置座標を正規化座標（0.0～1.0）で返してください。
+
+出力JSONに"bounding_boxes"配列を追加し、主要フィールド（product_grade, container_no_start, container_no_end, quantity, dimension_drawing, assembly_drawing）の位置情報を含めてください。
+
+座標形式:
+- x: 左上X座標（0.0～1.0）
+- y: 左上Y座標（0.0～1.0）
+- width: 幅（0.0～1.0）
+- height: 高さ（0.0～1.0）
 
 JSON以外は出力しないでください。説明や追加コメントは不要です。
 `;

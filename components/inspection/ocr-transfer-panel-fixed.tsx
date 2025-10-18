@@ -521,7 +521,8 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         structuredData: ocrData,  // InspectionReportDataV2全体を渡す
         confidence: ocrData.confidence?.product_grade || 0.9,
         processingStatus: 'completed',
-        file_type: fileType
+        file_type: fileType,
+        bounding_boxes: fileResult.bounding_boxes || [] // バウンディングボックス情報を追加
       };
       
       console.log('モーダル用に変換したデータ:', modalData);
@@ -836,7 +837,8 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                                 structuredData: file.ocr_extracted_data || {},
                                 confidence: file.ocr_confidence_score || 0,
                                 processingStatus: file.ocr_processing_status || 'completed',
-                                file_type: file.file_type || 'unassigned' // ← ファイル種別を追加
+                                file_type: file.file_type || 'unassigned', // ← ファイル種別を追加
+                                bounding_boxes: (file as any).ocr_bounding_boxes || [] // バウンディングボックス情報を追加（正しいカラムから取得）
                               };
                               
                               console.log('モーダルに渡すOCRデータ:', ocrData);

@@ -5,6 +5,7 @@
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { generateInspectionReportPrompt, generateGenericInspectionPrompt } from './dynamic-ocr-prompt-generator';
+import { FieldBoundingBox } from '@/lib/types/ocr';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 const model = genAI.getGenerativeModel({ 
@@ -56,6 +57,9 @@ export interface InspectionReportDataV2 {
     measurements: number;
     appearance: number;
   };
+  
+  // バウンディングボックス情報（追加）
+  bounding_boxes?: FieldBoundingBox[];
   
   // メタ情報
   extraction_timestamp: string;
@@ -167,6 +171,45 @@ export async function extractInspectionReportDataV2(
       throw new Error('OCR結果のJSON解析に失敗しました。プロンプトを簡素化してください。');
     }
 
+    // バウンディングボックス情報の抽出と検証
+    const boundingBoxes: FieldBoundingBox[] = [];
+    if (parsedData.bounding_boxes && Array.isArray(parsedData.bounding_boxes)) {
+      console.log('バウンディングボックス検出:', parsedData.bounding_boxes.length, '個');
+      
+      for (const box of parsedData.bounding_boxes) {
+        try {
+          if (box.field_name && box.bounding_box) {
+            // 座標の検証（0.0～1.0の範囲内）
+            const bb = box.bounding_box;
+            if (
+              typeof bb.x === 'number' && bb.x >= 0 && bb.x <= 1 &&
+              typeof bb.y === 'number' && bb.y >= 0 && bb.y <= 1 &&
+              typeof bb.width === 'number' && bb.width >= 0 && bb.width <= 1 &&
+              typeof bb.height === 'number' && bb.height >= 0 && bb.height <= 1
+            ) {
+              boundingBoxes.push({
+                field_name: box.field_name,
+                field_value: box.field_value,
+                bounding_box: {
+                  x: bb.x,
+                  y: bb.y,
+                  width: bb.width,
+                  height: bb.height,
+                  confidence: bb.confidence
+                }
+              });
+            } else {
+              console.warn('無効な座標値:', box.field_name, bb);
+            }
+          }
+        } catch (error) {
+          console.warn('バウンディングボックス処理エラー:', box, error);
+        }
+      }
+    } else {
+      console.log('バウンディングボックス情報なし');
+    }
+
     // データ検証と整形
     const validatedData: InspectionReportDataV2 = {
       product_grade: parsedData.product_grade || '',
@@ -186,9 +229,12 @@ export async function extractInspectionReportDataV2(
         measurements: 0.8,
         appearance: 0.8
       },
+      bounding_boxes: boundingBoxes.length > 0 ? boundingBoxes : undefined,
       extraction_timestamp: new Date().toISOString(),
       raw_text: rawText
     };
+
+    console.log('最終的なバウンディングボックス数:', validatedData.bounding_boxes?.length || 0);
 
     return validatedData;
 

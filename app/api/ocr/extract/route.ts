@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { extractTextFromFile, generateStructuredData, extractStructuredDataDirectly, OCRResult, StructuredData } from '@/lib/ai/gemini-client';
+import { extractTextFromFile, generateStructuredData, extractStructuredDataDirectly, extractStructuredDataWithBoundingBoxes, OCRResult, StructuredData } from '@/lib/ai/gemini-client';
 
 // ファイル種別の定義
 type FileType = 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report';
@@ -141,15 +141,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(cachedResult, { status: 200 });
     }
 
-    // 高速処理: 1回のAPI呼び出しで構造化データを直接取得
-    console.log('構造化データ生成開始:', finalFileType);
-    const structuredData = await extractStructuredDataDirectly(
+    // バウンディングボックス付きOCR処理
+    console.log('バウンディングボックス付きOCR処理開始:', finalFileType);
+    const { structuredData, boundingBoxes } = await extractStructuredDataWithBoundingBoxes(
       buffer,
       mimeType,
       fileData.filename,
       finalFileType as FileType
     );
-    console.log('構造化データ生成完了:', Object.keys(structuredData));
+    console.log('OCR処理完了:', {
+      fields: Object.keys(structuredData).length,
+      boundingBoxes: boundingBoxes.length
+    });
 
     // OCR結果オブジェクトを生成（高速処理用）
     const ocrResult: OCRResult = {
@@ -233,6 +236,7 @@ export async function POST(request: NextRequest) {
     
     const updateData: any = {
       ocr_extracted_data: structuredDataWithFileType as any,
+      ocr_bounding_boxes: boundingBoxes.length > 0 ? boundingBoxes : null, // バウンディングボックス情報を保存
       ocr_confidence_score: structuredData.confidence_score,
       ocr_processing_status: dbStatus,
       updated_at: new Date().toISOString(),
@@ -288,8 +292,13 @@ export async function POST(request: NextRequest) {
     };
 
     console.log(`OCR処理完了: ${fileData.filename} - ${processingStatus}`);
+    console.log(`バウンディングボックス数: ${boundingBoxes.length}`);
 
-    return NextResponse.json(result, { status: 200 });
+    // レスポンスにバウンディングボックスを追加
+    return NextResponse.json({
+      ...result,
+      bounding_boxes: boundingBoxes
+    }, { status: 200 });
 
     } catch (ocrError) {
       console.error('OCR処理中のエラー:', ocrError);
